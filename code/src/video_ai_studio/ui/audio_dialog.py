@@ -1,0 +1,318 @@
+"""Review audio choices and listen before explicitly exporting a narrated video."""
+
+from pathlib import Path
+from uuid import uuid4
+
+from PySide6.QtCore import Qt, QThread, QUrl
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from video_ai_studio.domain.workflow import AudioOptions, WorkflowError
+from video_ai_studio.licensing.manager import default_manager
+from video_ai_studio.providers.speech import VOICES, SpeechSynthesizer
+from video_ai_studio.services.connectivity import network_policy
+from video_ai_studio.ui.connectivity import connectivity_monitor
+from video_ai_studio.ui.worker import Worker
+
+
+class AudioOptionsDialog(QDialog):
+    def __init__(
+        self,
+        root: Path,
+        options: AudioOptions,
+        language: str,
+        sample: str,
+        text,
+        speech: SpeechSynthesizer,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.root, self.text, self.speech = root, text, speech
+        self.authorize = getattr(
+            getattr(parent, "_licensing", None), "require_access", default_manager().require_access
+        )
+        self.saved = None
+        self._thread = self._worker = None
+        self._pending_close = False
+        self.setWindowTitle(text("voice.title"))
+        self.resize(730, 750)
+        layout = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        box = QVBoxLayout(content)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
+        original = QGroupBox(text("voice.original"))
+        form = QFormLayout(original)
+        self.mute = QCheckBox(text("voice.mute"))
+        self.mute.setChecked(options.mute_original)
+        form.addRow(self.mute)
+        self.volume = QSlider(Qt.Orientation.Horizontal)
+        self.volume.setRange(0, 100)
+        self.volume.setValue(round(options.original_volume * 100))
+        self.volume_label = QLabel()
+        volume_row = QHBoxLayout()
+        volume_row.addWidget(self.volume, 1)
+        volume_row.addWidget(self.volume_label)
+        form.addRow(text("voice.volume"), volume_row)
+        box.addWidget(original)
+        narration = QGroupBox(text("voice.narration"))
+        form = QFormLayout(narration)
+        self.generate = QCheckBox(text("voice.enable"))
+        self.generate.setChecked(options.generate_voice)
+        form.addRow(self.generate)
+        self.engine = QComboBox()
+        self.engine.addItem(text("voice.engine.edge"), "edge")
+        self.engine.addItem(text("voice.engine.windows"), "windows")
+        self.engine.setCurrentIndex(self.engine.findData(options.engine))
+        self.gender = QComboBox()
+        self.gender.addItem(text("voice.female"), "female")
+        self.gender.addItem(text("voice.male"), "male")
+        self.gender.setCurrentIndex(self.gender.findData(options.gender))
+        form.addRow(text("voice.engine"), self.engine)
+        form.addRow(text("voice.gender"), self.gender)
+        self.rate = QSpinBox()
+        self.rate.setRange(-50, 50)
+        self.rate.setSuffix(" %")
+        self.rate.setValue(options.rate)
+        self.pitch = QSpinBox()
+        self.pitch.setRange(-20, 20)
+        self.pitch.setSuffix(" %")
+        self.pitch.setValue(options.pitch)
+        self.pause = QSpinBox()
+        self.pause.setRange(0, 1000)
+        self.pause.setSingleStep(50)
+        self.pause.setSuffix(" ms")
+        self.pause.setValue(options.pause_ms)
+        form.addRow(text("voice.rate"), self.rate)
+        form.addRow(text("voice.pitch"), self.pitch)
+        form.addRow(text("voice.pause"), self.pause)
+        self.consent = QCheckBox(text("voice.consent"))
+        self.consent.setChecked(options.allow_online)
+        form.addRow(self.consent)
+        self.hint = QLabel()
+        self.hint.setWordWrap(True)
+        form.addRow(self.hint)
+        timing = QLabel(text("voice.timing_hint"))
+        timing.setWordWrap(True)
+        form.addRow(timing)
+        box.addWidget(narration)
+        self.language = QComboBox()
+        for code in VOICES:
+            self.language.addItem(code, code)
+        self.language.setCurrentIndex(max(0, self.language.findData(language)))
+        row = QHBoxLayout()
+        row.addWidget(QLabel(text("voice.sample_language")))
+        row.addWidget(self.language)
+        box.addLayout(row)
+        box.addWidget(QLabel(text("voice.sample_label")))
+        self.sample = QPlainTextEdit(sample or text("voice.sample"))
+        self.sample.setMaximumHeight(85)
+        box.addWidget(self.sample)
+        row = QHBoxLayout()
+        self.listen = QPushButton(text("voice.listen"))
+        self.stop = QPushButton(text("voice.stop"))
+        self.listen.clicked.connect(self._listen)
+        self.stop.clicked.connect(self._stop)
+        row.addWidget(self.listen)
+        row.addWidget(self.stop)
+        row.addStretch()
+        # Keep listening controls visible even on a small screen with a scrolled form.
+        layout.addLayout(row)
+        box.addStretch()
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.status)
+        buttons = QDialogButtonBox()
+        self.apply = buttons.addButton(text("voice.apply"), QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(text("settings.cancel"), QDialogButtonBox.ButtonRole.RejectRole)
+        buttons.accepted.connect(self._save)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio)
+        self.player.errorOccurred.connect(
+            lambda *_: self.status.setText(text("voice.error", detail=self.player.errorString()))
+        )
+        self.generate.toggled.connect(self._toggle_voice)
+        self.mute.toggled.connect(self._refresh)
+        self.volume.valueChanged.connect(self._refresh)
+        self.engine.currentIndexChanged.connect(self._refresh)
+        self.gender.currentIndexChanged.connect(self._refresh)
+        self.language.currentIndexChanged.connect(self._refresh)
+        monitor = connectivity_monitor()
+        if monitor:
+            monitor.changed.connect(self._refresh)
+        self._refresh()
+
+    def _options(self):
+        return AudioOptions(
+            mute_original=self.mute.isChecked(),
+            original_volume=self.volume.value() / 100,
+            generate_voice=self.generate.isChecked(),
+            engine=self.engine.currentData(),
+            gender=self.gender.currentData(),
+            rate=self.rate.value(),
+            pitch=self.pitch.value(),
+            pause_ms=self.pause.value(),
+            allow_online=self.consent.isChecked(),
+        )
+
+    def _toggle_voice(self, checked):
+        if checked:
+            self.mute.setChecked(True)
+        self._refresh()
+
+    def _refresh(self, *_):
+        free = self._thread is None
+        enabled = self.generate.isChecked() and free
+        self.mute.setEnabled(free)
+        self.volume.setEnabled(free and not self.mute.isChecked())
+        self.volume_label.setText(f"{self.volume.value()}%")
+        self.generate.setEnabled(free)
+        for control in (
+            self.engine,
+            self.gender,
+            self.rate,
+            self.pitch,
+            self.pause,
+            self.language,
+            self.sample,
+            self.listen,
+        ):
+            control.setEnabled(enabled)
+        online = self.engine.currentData() == "edge"
+        internet = network_policy().internet_allowed
+        self.engine.model().item(self.engine.findData("edge")).setEnabled(internet)
+        self.consent.setVisible(online)
+        self.consent.setEnabled(enabled and internet)
+        self.hint.setText(
+            self.text(
+                "network.voice_blocked"
+                if online and not internet
+                else "voice.online_hint"
+                if online
+                else "voice.offline_hint"
+            )
+        )
+        self.listen.setEnabled(enabled and (not online or internet))
+        self.apply.setEnabled(free and (not self.generate.isChecked() or not online or internet))
+
+    def _listen(self):
+        if self._thread:
+            return
+        try:
+            self.authorize()
+            options = self._options()
+            options.validate()
+            if options.engine == "edge":
+                network_policy().require_internet()
+            sample = self.sample.toPlainText().strip()
+            if not sample:
+                raise WorkflowError("voice.empty")
+        except WorkflowError as exc:
+            self.status.setText(self.text(exc.key, **exc.params))
+            return
+        self.player.stop()
+        self.player.setSource(QUrl())
+        folder = self.root / "cache" / "voice-preview"
+        folder.mkdir(parents=True, exist_ok=True)
+        output = folder / f"{uuid4().hex}.wav"
+        language = self.language.currentData()
+
+        def task(report, cancel):
+            self.authorize()
+            self.speech.synthesize(sample, language, options, output, cancel, report=report)
+            self.authorize()
+            return output
+
+        self._thread = QThread(self)
+        self._worker = Worker("voice-preview", 0, task)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.progress.connect(self._progress)
+        self._worker.succeeded.connect(self._ready)
+        self._worker.failed.connect(self._failed)
+        self._worker.finished.connect(self._thread.quit)
+        self._worker.finished.connect(self._worker.deleteLater)
+        self._thread.finished.connect(self._finished)
+        self._thread.finished.connect(self._thread.deleteLater)
+        self.status.setText(self.text("voice.preview_loading"))
+        self._refresh()
+        self._thread.start()
+
+    def _progress(self, kind, token, event):
+        if not self._pending_close and event.message:
+            self.status.setText(self.text(event.message, **event.params))
+
+    def _ready(self, kind, token, output):
+        if not self._pending_close:
+            self.player.setSource(QUrl.fromLocalFile(str(output)))
+            self.player.play()
+            self.status.setText(self.text("voice.preview_ready"))
+
+    def _failed(self, kind, token, error):
+        self.status.setText(self.text(error.key, **error.params))
+
+    def _finished(self):
+        self._thread = self._worker = None
+        self._refresh()
+        if self._pending_close:
+            self.reject()
+
+    def _stop(self):
+        self.player.stop()
+        if self._worker:
+            self._worker.cancel.set()
+            self.status.setText(self.text("ai.stopping"))
+
+    def _save(self):
+        if self._thread:
+            return
+        try:
+            self.saved = self._options()
+            self.saved.validate()
+            if self.saved.generate_voice and self.saved.engine == "edge":
+                network_policy().require_internet()
+        except WorkflowError as exc:
+            self.status.setText(self.text(exc.key, **exc.params))
+            return
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.accept()
+
+    def reject(self):
+        self._stop()
+        self.player.setSource(QUrl())
+        if self._thread:
+            self._pending_close = True
+            return
+        super().reject()
+
+    def closeEvent(self, event):
+        if self._thread:
+            self.reject()
+            event.ignore()
+        else:
+            self._stop()
+            self.player.setSource(QUrl())
+            super().closeEvent(event)

@@ -1,0 +1,51 @@
+# Python and local tooling
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Private configuration and secrets
+.private/
+*.license-private.pem
+*-private.pem
+*.pfx
+*.p12
+apps-script-properties.json
+admin-properties.json
+settings.bin
+config.json
+.env
+.env.*
+!.env.example
+
+# Runtime data; keep directory guides
+/output/*
+!/output/README.md
+/models/*
+!/models/README.md
+/cache/*
+!/cache/README.md
+/logs/*
+!/logs/README.md
+*.log
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.mp3
+*.wav
+*.gguf
+*.safetensors
+
+# Editors / OS
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store

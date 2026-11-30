@@ -1,2 +1,159 @@
-# VIdeoPhude
-VIdeoPhude
+# Video.O.T — Windows MVP 0.3.3
+
+Dán link hoặc chọn video trên máy → chọn nhu cầu → ứng dụng tự tải/nạp, nhận dạng,
+dịch và tạo phụ đề → xem video, chỉnh phụ đề rồi lưu/xuất lại.
+Sidebar thể hiện tiến độ 7 bước. Giao diện **Tiếng Việt / English** đổi ngay và nhớ lựa chọn.
+
+Repository chứa mã nguồn, kiểm thử, wiki và tài nguyên giao diện. Thư mục `dist/` được tạo khi build;
+video/model/cache, `.venv` và cấu hình/khóa riêng trong `.private/` không được đưa lên GitHub.
+Sau khi clone, dùng các script setup/run/build bên dưới và cấu hình bản quyền theo [hướng dẫn](license-server/README.md).
+
+## Mở ứng dụng
+
+**Bản portable đã tạo:** [`dist/VideoAIStudio/Video.O.T.exe`](dist/VideoAIStudio/Video.O.T.exe).
+Giữ thư mục `_internal` bên cạnh EXE. Không cần Python để mở bản này.
+Logo dùng `logo.png` của dự án, có ở giao diện, cửa sổ/thanh tác vụ và biểu tượng EXE.
+
+Từ 0.3.1, mỗi lần mở đều kiểm tra Key trước khi vào màn hình xử lý.
+Chưa kích hoạt, hết hạn, khóa hoặc thu hồi sẽ được báo ngay trong cửa sổ Bản quyền.
+Key đã lưu phải kiểm tra online xong; nếu hợp lệ tự mở ứng dụng. Mất mạng chỉ cho tiếp tục
+bằng giấy phép offline có chữ ký còn hạn và hiển thị hạn đó để xác nhận.
+
+**0.3.3:** Bản quyền có **Lưu Key**, **Xóa Key** và nạp lại Key đã lưu.
+Chỉ nhập một lần rồi Lưu → Kiểm tra / cập nhật hạn; bật Hiện Key để xem. Thay Key bằng Xóa → nhập mới → Lưu → kiểm tra.
+Nút **Tác vụ** quản lý nhiều video chạy nền; đóng hẳn dừng cả xử lý và xuất lại. Chạy tiếp đợi luồng cũ
+kết thúc trước khi khởi động lại, giữ checkpoint đã có. Có chấm mạng, nền ảnh, catalog tải model và chuẩn bị bài đăng.
+
+Mã nguồn 0.3.3 cũng cải thiện lỗi giọng Edge 1006: thử lại có khoảng nghỉ và metadata dự phòng,
+hiển thị nhóm lỗi, giữ cache giọng đã tạo. Đã tạo WAV thật bằng cả Hoài My/Nam Minh với câu mẫu;
+dịch vụ online vẫn có thể tạm lỗi. Chi tiết tại [âm thanh và giọng đọc](wiki/17-narration.md).
+
+Từ 0.3.2, mất Internet sẽ hiện thông báo và khóa nhập/tải link, tải model, giọng đọc online.
+Video trên máy, model đã tải đầy đủ, Ollama local và giọng Windows vẫn dùng được khi giấy phép
+offline còn hạn. Khi có mạng lại, ứng dụng kiểm tra bản quyền trước khi mở lại chức năng online.
+Bấm chấm mạng để kiểm tra lại; xem [chế độ offline](wiki/21-offline-network.md).
+
+Chạy từ mã nguồn trên Windows 10/11, Python 3.12 x64:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+powershell -ExecutionPolicy Bypass -File .\run.ps1
+```
+
+Setup dùng dependency đã chốt tại `code/requirements-windows.lock.txt`, giữ config cá nhân,
+không tải model khi mở app. FFmpeg và Deno được cài cùng dependency xử lý và có trong bản portable.
+
+## Cách dùng
+
+1. Dán link; sau khoảng 700 ms không nhập thêm, app tự nhận diện. Hoặc bấm **Chọn tệp**.
+2. Chọn **Dịch và tạo phụ đề**, **Phụ đề theo tiếng gốc**, hoặc **Chỉ tải video**.
+3. Nếu dịch, chọn ngôn ngữ đích VI/EN/JA/KO/ZH và mô hình Ollama. **Tìm mô hình** đọc model có sẵn trên máy.
+4. Chọn chất lượng tải và có gắn phụ đề vào MP4 hay không, bấm **Bắt đầu tự động** một lần.
+5. Khi xong, bấm **Phát** để xem; bấm đúp thời gian để tìm đoạn, sửa/thêm/xóa dòng rồi **Lưu / xuất lại video**.
+6. **Xuất SRT** để lưu phụ đề ra nơi khác. **Lịch sử** mở lại tác vụ/bản nháp hoặc tiếp tục từ checkpoint sau lỗi.
+
+Nguồn tải có định dạng nào quyết định chất lượng lấy được; nguồn chỉ có một định dạng có thể
+giữ định dạng đó. Video/audio riêng được ghép bằng FFmpeg. MP4 dùng H.264/AAC.
+Chọn **Cách gắn phụ đề** trước khi chạy hoặc ngay dưới editor rồi **Lưu / xuất lại video**:
+
+- **Chữ luôn hiển thị ở dưới video** (mặc định): thêm dải nền bên dưới hình, chữ được gắn trực tiếp.
+- **Đè lên video**: chữ trắng đậm, viền tối trên nền đen bán trong suốt ở phía dưới hình;
+  nền xuất hiện theo thời gian phụ đề. Giữ nguyên kích thước video nếu kích thước nguồn là số chẵn.
+- **Phụ đề bật/tắt**: dùng track `mov_text`, cần bật phụ đề trong trình phát hỗ trợ.
+
+Hai kiểu đầu mở video là thấy chữ, không cần bật track. Có thể xuất lại video cũ bằng phụ đề đã có,
+không chạy lại AI. **Không gắn chữ vào video** lưu SRT riêng; nếu đã chọn chỉnh audio,
+vẫn xuất MP4 có âm thanh đã chọn.
+Trong **Âm thanh & giọng đọc**, có thể tắt tiếng gốc, giảm âm lượng làm nền hoặc thay bằng giọng đọc phụ đề.
+
+## Giọng đọc phụ đề
+
+1. Mở **Âm thanh & giọng đọc** ở bước tùy chọn hoặc dưới bảng chỉnh phụ đề.
+2. Bật **Tạo giọng đọc phụ đề khi xuất video**, chọn nam/nữ và bộ đọc.
+3. **Edge online** có Hoài My (nữ) / Nam Minh (nam) cho tiếng Việt. Bật **Cho phép tạo giọng online**
+   nếu đồng ý gửi văn bản nghe thử/phụ đề tới dịch vụ Microsoft. Video không được gửi.
+4. **Giọng Windows offline** dùng giọng hệ thống đã cài, theo đúng ngôn ngữ và giới tính;
+   máy thiếu giọng sẽ báo lỗi, không tự chuyển sang online.
+5. Chỉnh tốc độ, cao độ và nghỉ giữa câu; sửa văn bản nghe thử rồi bấm **Nghe thử**.
+6. Chọn **Tắt âm thanh gốc** hoặc bỏ chọn và giảm âm lượng tiếng gốc để làm nền.
+7. **Áp dụng**, rồi **Bắt đầu tự động** hoặc **Lưu / xuất lại video**. MP4 có giọng đọc nằm trong
+   revision mới, kèm `narration.wav`. Nút Phát trong app dùng bản xuất mới khi đã chỉnh âm thanh.
+
+Giọng tự ngắt nhịp theo dấu câu. Câu dài có thể được tăng tốc để khớp thời gian phụ đề;
+chỉnh câu/tốc độ rồi xuất lại nếu nghe quá nhanh. Các câu đã tạo được cache để dùng lại khi xuất tiếp.
+Chi tiết và giới hạn: [17 — Âm thanh và giọng đọc](wiki/17-narration.md).
+
+Bản nháp tự lưu. Chỉnh sửa tạo revision mới; lỗi xuất không ghi đè bản đã lưu hoặc video gốc.
+Kết quả nằm trong `output/<job_id>/`, caption/video xuất trong `revisions/<revision>/`.
+Cài đặt AI và thư mục kết quả đổi trong app, không cần sửa JSON thủ công.
+Các nhóm phụ đề đã dịch được lưu dần; tiếp tục sau lỗi sẽ dịch các dòng còn thiếu.
+
+## Mô hình AI
+
+Cần cài [Ollama](https://ollama.com/download) và có model dịch trên máy, mặc định `qwen3.5:4b`.
+Mở **Cài đặt AI → Model và hướng dẫn** để xem hướng dẫn cài Ollama,
+**Khởi động Ollama**, **Kiểm tra model**, **Tải model** và **Khởi động model**.
+Danh sách phân biệt model đã cài với model đang nạp trong bộ nhớ. Bấm **Lưu cài đặt**
+để dùng model đã chọn cho tác vụ sau. Nếu muốn cài bằng PowerShell:
+
+```powershell
+ollama pull qwen3.5:4b
+```
+
+Hy-MT3 1.8B, NLLB 600M và M2M100 418M được liệt kê trong **Model dịch dự kiến**,
+kèm ghi chú **Chưa cho phép chọn để dịch**. Có nút thông tin, kiểm tra cache và tải file model;
+chưa có provider nhận dạng/dịch cho ba model này. NLLB ghi rõ giấy phép không thương mại trong phần thông tin.
+
+Trong cùng cửa sổ, phần **Whisper** cho phép kiểm tra cache hoặc tải model trước.
+Whisper tự nạp khi nhận dạng, không cần dịch vụ riêng. Model chỉ tải khi bấm tải
+hoặc khi bắt đầu nhận dạng mà chưa có cache. Trên máy phát triển đã có
+Whisper base và Qwen3.5 4B, đã chạy nhận dạng/dịch thật. Dữ liệu dịch đi tới Ollama trên máy;
+luồng hiện tại không có fallback dịch trực tuyến.
+
+## Bản quyền Google Sheets
+
+Đã có màn hình **Bản quyền** VI/EN, kích hoạt một thiết bị, xác thực chữ ký RSA và cache offline.
+Ngày bắt đầu, ngày kết thúc và trạng thái do chủ sở hữu nhập trên Sheet; API không sửa các cột này.
+Gia hạn bằng cách sửa ngày kết thúc, khóa/thu hồi bằng cột trạng thái. Offline mặc định 72 giờ,
+luôn bị giới hạn bởi ngày kết thúc; khóa trên Sheet có hiệu lực ở lần xác thực online tiếp theo.
+
+Mã server và hướng dẫn: [license-server/README.md](license-server/README.md).
+Ứng dụng quản lý riêng cho chủ sở hữu: [ungdungquanlykey/README.md](ungdungquanlykey/README.md),
+cho phép xem/sửa khách hàng, ngày, trạng thái, tạo Key và đặt lại thiết bị trên cùng bảng.
+Mở [QuanLyKey.exe](ungdungquanlykey/dist/QuanLyKey/QuanLyKey.exe) trên máy chủ sở hữu.
+Source và build thông thường đều bắt buộc bản quyền. Build mặc định đọc
+`.private/licensing/public-client.json`; có thể chỉ định file bằng `-LicenseConfig`.
+URL đã được lấy từ cấu hình quản lý trên máy; kết nối Google thực vẫn cần deployment đúng quyền.
+Không gửi thư mục `.private` cho khách hàng; EXE chỉ chứa URL và khóa công khai.
+
+## Kiểm chứng
+
+**101 test Python + 25 test JavaScript đạt** cho Video.O.T và ứng dụng quản lý Key, gồm kiểm tra bản quyền khi mở,
+decoder thật, workflow/UI, checkpoint, bản nháp, revision, hủy request dịch,
+download HTTP/DASH, ghép luồng, MP4 và API adapter. Đã chạy cả UI với Whisper/Ollama thật trên clip
+tự tạo có giọng đọc hệ thống dài 18,56 giây; xem video, sửa, xuất lại và mở lịch sử đều đạt.
+Đã nhận diện và tải video YouTube công khai 480p, kiểm tra có đủ hình/tiếng.
+Bản EXE đã qua smoke test từ thư mục khác, bao gồm FFmpeg, Deno và load Whisper đã cache.
+Đã khắc phục Ollama HTTP 500 do lặp token, chạy lại thành công video 110 dòng bằng checkpoint,
+kiểm tra đủ 110 cue SRT và 110 cue trong track phụ đề MP4. Các nút quản lý AI đã kiểm tra
+với Ollama thật và Whisper base có sẵn; chưa suy ra mọi model hoặc máy khác đều tương thích.
+Đã kiểm tra pixel video thật cho cả chữ dưới hình và chữ đè nền bán trong suốt, thời gian có/không có
+phụ đề, tái xuất sau sửa và rollback khi xuất lỗi. Job cũ giữ chế độ track mềm cho đến khi đổi kiểu xuất.
+
+Chi tiết, số đo và giới hạn: [bản ghi kiểm chứng](wiki/13-validation.md).
+Hướng dẫn AI và bản sửa lỗi: [quản lý model và khôi phục dịch](wiki/15-ai-models-and-recovery.md).
+Đã thử giọng Việt online nam/nữ, giọng Windows tiếng Anh nam/nữ và video mẫu có giọng đọc thật.
+TTS Piper, dịch trực tiếp, timeline đồ họa và hàng đợi nhiều job còn trong backlog.
+
+## Tài liệu và build
+
+- [Wiki](wiki/README.md) · [Workflow](wiki/12-url-workflow.md) · [Trạng thái](wiki/10-status.md)
+- [Môi trường/kiểm thử](wiki/04-development.md) · [Bản Windows](wiki/14-windows-release.md)
+- [Backlog](wiki/08-roadmap.md) · [Quy ước coding agent](AGENTS.md)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Build mới dùng thư mục khác nếu bản portable cũ đã tồn tại, giữ dữ liệu đang có của bản cũ.
+README gốc vẫn được lưu tại [tài liệu lịch sử](wiki/reference-original-readme.md).

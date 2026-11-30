@@ -1,0 +1,21 @@
+{
+  "source_language": "auto",
+  "target_language": "vi",
+  "whisper_model": "base",
+  "device": "cpu",
+  "compute_type": "int8",
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_model": "qwen3.5:4b",
+  "generate_voice": false,
+  "tts_engine": "piper",
+  "piper_executable": "piper",
+  "piper_model": "",
+  "voice": "vi-VN-HoaiMyNeural",
+  "allow_online_fallback": false,
+  "online_url": "",
+  "online_model": "",
+  "chunk_seconds": 5,
+  "original_volume": 0.15,
+  "output_dir": "output",
+  "cache_dir": "cache"
+}
