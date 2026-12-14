@@ -1,0 +1,513 @@
+{
+  "version": 1,
+  "sdk": "3.8.7",
+  "model_revision": "b5daee790bf7f94da74232259b4d8388dd2b80a7",
+  "codec_revision": "ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae",
+  "python": {
+    "filename": "python-3.12.10-embed-amd64.zip",
+    "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+    "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3",
+    "size": 11133606
+  },
+  "wheels": [
+    {
+      "filename": "certifi-2026.11.20-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl",
+      "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+      "size": 127913,
+      "package": "certifi",
+      "version": "2026.11.20"
+    },
+    {
+      "filename": "cffi-2.1.1-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/d9/79/615cc094e2fb508cade7de88d3b4f6c4ec2bab695c97bce9153dc65aadf5/cffi-2.1.1-cp312-cp312-win_amd64.whl",
+      "sha256": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a",
+      "size": 185919,
+      "package": "cffi",
+      "version": "2.1.1"
+    },
+    {
+      "filename": "charset_normalizer-3.5.3-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/82/78/7913aa5816c1606298274f47caf208efdd4245a0da1e309a13e518cc007b/charset_normalizer-3.5.3-cp312-cp312-win_amd64.whl",
+      "sha256": "40b2ba91f0851aa864994b3c7022e4d96d09026717e6a72e44410d6fb3a74a13",
+      "size": 214472,
+      "package": "charset-normalizer",
+      "version": "3.5.3"
+    },
+    {
+      "filename": "colorama-0.4.6-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+      "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+      "size": 25335,
+      "package": "colorama",
+      "version": "0.4.6"
+    },
+    {
+      "filename": "coloredlogs-15.0.1-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/a7/06/3d6badcf13db419e25b07041d9c7b4a2c331d3f4e7134445ec5df57714cd/coloredlogs-15.0.1-py2.py3-none-any.whl",
+      "sha256": "612ee75c546f53e92e70049c9dbfcc18c935a2b9a53b66085ce9ef6a6e5c0934",
+      "size": 46018,
+      "package": "coloredlogs",
+      "version": "15.0.1"
+    },
+    {
+      "filename": "filelock-4.5.3-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/f5/f4/a6fdaf33401c9dd6de542823fa4855d0d8ec4379c4da841974cbe5264061/filelock-4.5.3-py3-none-any.whl",
+      "sha256": "06886998a31a109eba424856c325ba935bc3a3d4c78e902b64a0179780f33ea9",
+      "size": 249744,
+      "package": "filelock",
+      "version": "4.5.3"
+    },
+    {
+      "filename": "flatbuffers-26.12.11-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/e6/7f/bcc7654037a71c703a330be75a85a76b0b548c8d0edbfe092a662d268724/flatbuffers-26.12.11-py3-none-any.whl",
+      "sha256": "d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3",
+      "size": 30962,
+      "package": "flatbuffers",
+      "version": "26.12.11"
+    },
+    {
+      "filename": "fsspec-2026.9.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl",
+      "sha256": "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f",
+      "size": 221738,
+      "package": "fsspec",
+      "version": "2026.9.0"
+    },
+    {
+      "filename": "huggingface_hub-0.36.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/cb/bd/1a875e0d592d447cbc02805fd3fe0f497714d6a2583f59d14fa9ebad96eb/huggingface_hub-0.36.0-py3-none-any.whl",
+      "sha256": "7bcc9ad17d5b3f07b57c78e79d527102d08313caa278a641993acddcb894548d",
+      "size": 566094,
+      "package": "huggingface-hub",
+      "version": "0.36.0"
+    },
+    {
+      "filename": "humanfriendly-10.1-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/23/2a/7db7d97bcb0e3ba7846805b745aa1eb3acbce80f0028c9828056e09b6273/humanfriendly-10.1-py2.py3-none-any.whl",
+      "sha256": "4b81ab6caae69668d04ba85f5446bf193a96e98ecc585ed211043892e912ac87",
+      "size": 86889,
+      "package": "humanfriendly",
+      "version": "10.1"
+    },
+    {
+      "filename": "idna-3.22-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl",
+      "sha256": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+      "size": 70668,
+      "package": "idna",
+      "version": "3.22"
+    },
+    {
+      "filename": "mpmath-1.3.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl",
+      "sha256": "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
+      "size": 536198,
+      "package": "mpmath",
+      "version": "1.3.0"
+    },
+    {
+      "filename": "numpy-2.2.6-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/36/fa/8c9210162ca1b88529ab76b41ba02d433fd54fecaf6feb70ef9f124683f1/numpy-2.2.6-cp312-cp312-win_amd64.whl",
+      "sha256": "c1f9540be57940698ed329904db803cf7a402f3fc200bfe599334c9bd84a40b2",
+      "size": 12614190,
+      "package": "numpy",
+      "version": "2.2.6"
+    },
+    {
+      "filename": "onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/c0/b4/569d298f9fc4d286c11c45e85d9ffa9e877af12ace98af8cab52396e8f46/onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+      "sha256": "25de5214923ce941a3523739d34a520aac30f21e631de53bba9174dc9c004435",
+      "size": 13470528,
+      "package": "onnxruntime",
+      "version": "1.23.2"
+    },
+    {
+      "filename": "packaging-26.4-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+      "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+      "size": 140049,
+      "package": "packaging",
+      "version": "26.4"
+    },
+    {
+      "filename": "protobuf-7.37.0-cp310-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/2d/4f/8f5e5c666de369b3eb8d4db6419425c7bbc7dd1ff8cddad21b0030960772/protobuf-7.37.0-cp310-abi3-win_amd64.whl",
+      "sha256": "ede61b5c93df06bbb412067ea5b07cd150e1eddafe368a4434186947a4ae4522",
+      "size": 473735,
+      "package": "protobuf",
+      "version": "7.37.0"
+    },
+    {
+      "filename": "pycparser-3.12-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl",
+      "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+      "size": 62600,
+      "package": "pycparser",
+      "version": "3.12"
+    },
+    {
+      "filename": "pyreadline3-3.5.6-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/f7/5e/35c856e186b74678c24927847ad9895a51f1bc02a0c6126477a6c6040064/pyreadline3-3.5.6-py3-none-any.whl",
+      "sha256": "8449b734232e42a5dcd74048e39b60db2839a4c38cf3ae2bf7707d58b5389c0d",
+      "size": 85243,
+      "package": "pyreadline3",
+      "version": "3.5.6"
+    },
+    {
+      "filename": "pyyaml-6.0.4-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/a3/95/307a6ceafbad9a08300743d19329c31726224e583e05c4fe5358522ba283/pyyaml-6.0.4-cp312-cp312-win_amd64.whl",
+      "sha256": "131d11bd9b60d705a6388366d77ed67850995a4d2be85fe149785a257c17e531",
+      "size": 154452,
+      "package": "PyYAML",
+      "version": "6.0.4"
+    },
+    {
+      "filename": "requests-2.34.2-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl",
+      "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+      "size": 73075,
+      "package": "requests",
+      "version": "2.34.2"
+    },
+    {
+      "filename": "sea_g2p-0.11.0-cp310-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/45/df/3f6f3700b3b2168cb43da493fbc2d627ad0671d28f056224f328fb26f931/sea_g2p-0.11.0-cp310-abi3-win_amd64.whl",
+      "sha256": "95a98817b2c7a545345e97c400c0b85c0fc591d195996fe1654aefab36769d23",
+      "size": 27552479,
+      "package": "sea-g2p",
+      "version": "0.11.0"
+    },
+    {
+      "filename": "soundfile-0.13.1-py2.py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/14/e9/6b761de83277f2f02ded7e7ea6f07828ec78e4b229b80e4ca55dd205b9dc/soundfile-0.13.1-py2.py3-none-win_amd64.whl",
+      "sha256": "1e70a05a0626524a69e9f0f4dd2ec174b4e9567f4d8b6c11d38b5c289be36ee9",
+      "size": 1019162,
+      "package": "soundfile",
+      "version": "0.13.1"
+    },
+    {
+      "filename": "sympy-1.14.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl",
+      "sha256": "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5",
+      "size": 6299353,
+      "package": "sympy",
+      "version": "1.14.0"
+    },
+    {
+      "filename": "tokenizers-0.22.2-cp39-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/65/71/0670843133a43d43070abeb1949abfdef12a86d490bea9cd9e18e37c5ff7/tokenizers-0.22.2-cp39-abi3-win_amd64.whl",
+      "sha256": "c9ea31edff2968b44a88f97d784c2f16dc0729b8b143ed004699ebca91f05c48",
+      "size": 2747786,
+      "package": "tokenizers",
+      "version": "0.22.2"
+    },
+    {
+      "filename": "tqdm-4.70.1-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl",
+      "sha256": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73",
+      "size": 80199,
+      "package": "tqdm",
+      "version": "4.70.1"
+    },
+    {
+      "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+      "size": 45571,
+      "package": "typing_extensions",
+      "version": "4.16.0"
+    },
+    {
+      "filename": "urllib3-2.8.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl",
+      "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+      "size": 135717,
+      "package": "urllib3",
+      "version": "2.8.0"
+    },
+    {
+      "filename": "vieneu-3.8.7-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/14/c4/c70748f8bd576f0938ca7c409f1d0423de19102f4dea0d4dbf0ff564da41/vieneu-3.8.7-py3-none-any.whl",
+      "sha256": "bc117105dc0206fa61132a777def858c917044c830509e17c80123c76dbf36e2",
+      "size": 2655899,
+      "package": "vieneu",
+      "version": "3.8.7"
+    }
+  ],
+  "assets": [
+    {
+      "filename": "model/onnx/vieneu_prefill.onnx",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_update/vieneu_prefill.onnx",
+      "sha256": "27f8b064f6b57b5448e95d095f1959588c005d614678045c2b97ecccf3b7a0f7",
+      "size": 324499
+    },
+    {
+      "filename": "model/onnx/vieneu_decode_step.onnx",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_update/vieneu_decode_step.onnx",
+      "sha256": "bedc379cea61ea5d616312750d95ad3924e055856662d19187a889a5edc24ceb",
+      "size": 306134
+    },
+    {
+      "filename": "model/onnx/vieneu_acoustic_cached.onnx",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_update/vieneu_acoustic_cached.onnx",
+      "sha256": "f631e3387c788c3d8b9a5ac5df94952af5bc4c4d1049ff8a751e76a246fff2d4",
+      "size": 7207223
+    },
+    {
+      "filename": "model/onnx/vieneu_backbone_shared.data",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_update/vieneu_backbone_shared.data",
+      "sha256": "c7c072193db33d0542457e2612c7272c44c4279d1cafaf0aa4c379964911db2f",
+      "size": 415319040
+    },
+    {
+      "filename": "model/onnx/vieneu_v3_heads.npz",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_update/vieneu_v3_heads.npz",
+      "sha256": "fb22484baa424bbb775133a6e5f0d00d6299b2b256fbe3312a864b85b9aed01e",
+      "size": 52219622
+    },
+    {
+      "filename": "model/onnx/config.json",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_update/config.json",
+      "sha256": "17d89d414ee302a82db7b330bf57b4cdf8541569392119c81f552178cafcb79b",
+      "size": 2152
+    },
+    {
+      "filename": "model/onnx/tokenizer.json",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_update/tokenizer.json",
+      "sha256": "6cc6bcbe380b8c37bd9f2514e37c5dfa3e00e122c6e3125dae5c4afe48e39158",
+      "size": 22320
+    },
+    {
+      "filename": "model/LICENSE",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "size": 11357
+    },
+    {
+      "filename": "model/NOTICE",
+      "url": "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/NOTICE",
+      "sha256": "4c0d69be0767f7b813293d99c429798086fee427eb9bc90cba70bbb65d1e02d3",
+      "size": 171
+    },
+    {
+      "filename": "hf-cache/models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX/snapshots/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/README.md",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/README.md",
+      "sha256": "3c7b9e9ef1c8c5e5c829a077a1d32c1f7aea1668f2bf17ead318ff04bf1e6fe4",
+      "size": 4892
+    },
+    {
+      "filename": "hf-cache/models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX/snapshots/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/codec_browser_onnx_meta.json",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/codec_browser_onnx_meta.json",
+      "sha256": "3e291c883bb7d11ff2fe8e964e3e495519760358859f35c951254c7741592731",
+      "size": 17036
+    },
+    {
+      "filename": "hf-cache/models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX/snapshots/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_decode_full.onnx",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_decode_full.onnx",
+      "sha256": "0fbbafe3fd4afa2a019af5c5ced204af6e2d1db044fa40f021525d2aee95b4ac",
+      "size": 681902
+    },
+    {
+      "filename": "hf-cache/models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX/snapshots/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_decode_shared.data",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_decode_shared.data",
+      "sha256": "e69d52e0f4e84ca27850557ee54face46632d3a5a16c89bd246c7c408466dcad",
+      "size": 44198912
+    },
+    {
+      "filename": "hf-cache/models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX/snapshots/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_decode_step.onnx",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_decode_step.onnx",
+      "sha256": "9527c86a29e1837edec1f74db57d5eeaadb3a715af3382703566460afed25855",
+      "size": 351400
+    },
+    {
+      "filename": "hf-cache/models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX/snapshots/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_encode.data",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_encode.data",
+      "sha256": "aa751265b2bab2887eac224484546b194875aa7494b607115439b3dc6b228a2c",
+      "size": 44507136
+    },
+    {
+      "filename": "hf-cache/models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX/snapshots/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_encode.onnx",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae/moss_audio_tokenizer_encode.onnx",
+      "sha256": "eadea4a645abdcf98714c7aead122ee2ce7da6e080f9f80b977cd1ca8e19473a",
+      "size": 815775
+    }
+  ],
+  "voices": [
+    {
+      "id": "vieneu-3.8.7-adam-bua",
+      "name": "Adam bựa",
+      "gender": "male",
+      "region": "north",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-truc-ly",
+      "name": "Trúc Ly",
+      "gender": "female",
+      "region": "north",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-thien-minh",
+      "name": "Thiện Minh",
+      "gender": "male",
+      "region": "north",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-mai-anh",
+      "name": "Mai Anh",
+      "gender": "female",
+      "region": "north",
+      "character": "news"
+    },
+    {
+      "id": "vieneu-3.8.7-hai-dang",
+      "name": "Hải Đăng",
+      "gender": "male",
+      "region": "north",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-thuy-dung",
+      "name": "Thùy Dung",
+      "gender": "female",
+      "region": "south",
+      "character": "news"
+    },
+    {
+      "id": "vieneu-3.8.7-thien-tam-duc",
+      "name": "Thiền Tâm Đức",
+      "gender": "male",
+      "region": "north",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-ngoc-huyen",
+      "name": "Ngọc Huyền",
+      "gender": "female",
+      "region": "north",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-quang-son",
+      "name": "Quang Sơn",
+      "gender": "male",
+      "region": "central",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-ngoc-tran",
+      "name": "Ngọc Trân",
+      "gender": "female",
+      "region": "central",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-minh-duc",
+      "name": "Minh Đức",
+      "gender": "male",
+      "region": "north",
+      "character": "news"
+    },
+    {
+      "id": "vieneu-3.8.7-pham-tuyen",
+      "name": "Phạm Tuyên",
+      "gender": "male",
+      "region": "north",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-thai-son",
+      "name": "Thái Sơn",
+      "gender": "male",
+      "region": "south",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-xuan-vinh",
+      "name": "Xuân Vĩnh",
+      "gender": "male",
+      "region": "north",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-thanh-binh",
+      "name": "Thanh Bình",
+      "gender": "male",
+      "region": "north",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-ngoc-linh",
+      "name": "Ngọc Linh",
+      "gender": "female",
+      "region": "north",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-doan-trang",
+      "name": "Đoan Trang",
+      "gender": "female",
+      "region": "north",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-thuc-doan",
+      "name": "Thục Đoan",
+      "gender": "female",
+      "region": "south",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-minh-triet",
+      "name": "Minh Triết",
+      "gender": "male",
+      "region": "south",
+      "character": "news"
+    },
+    {
+      "id": "vieneu-3.8.7-my-duyen",
+      "name": "Mỹ Duyên",
+      "gender": "female",
+      "region": "south",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-quynh-anh",
+      "name": "Quỳnh Anh",
+      "gender": "female",
+      "region": "north",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-duc-tri",
+      "name": "Đức Trí",
+      "gender": "male",
+      "region": "south",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-kim-thanh",
+      "name": "Kim Thanh",
+      "gender": "female",
+      "region": "south",
+      "character": "story"
+    },
+    {
+      "id": "vieneu-3.8.7-adam",
+      "name": "Adam",
+      "gender": "male",
+      "region": "south",
+      "character": "natural"
+    },
+    {
+      "id": "vieneu-3.8.7-quoc-tuan",
+      "name": "Quốc Tuấn",
+      "gender": "male",
+      "region": "north",
+      "character": "natural"
+    }
+  ]
+}

@@ -77,16 +77,19 @@ async def inspect_page_session(runtime, target, name, cancel):
     check_cancel(cancel)
     tabs = await runtime._browser_request("GET", "/json/list")
     tab = None
+    work_tab = getattr(runtime, "_work_tab_id", None)
     for item in tabs:
-        try:
-            if (
-                item.get("type") == "page"
-                and destination_url("facebook_page", item.get("url", "")) == target
-            ):
-                tab = item
-                break
-        except WorkflowError:
+        if item.get("type") != "page" or (work_tab and item.get("id") != work_tab):
             continue
+        try:
+            same_page = destination_url("facebook_page", item.get("url", "")) == target
+        except WorkflowError:
+            same_page = False
+        # The Page may redirect this exact owned tab to /post/create before inspection starts.
+        # The script below must still verify the preview's acting Page; the URL alone is not proof.
+        if same_page or (work_tab and composer_page(item.get("url", ""), target)):
+            tab = item
+            break
     if not tab:
         return {"ready": False, "reason": "destination"}
     endpoint = tab.get("webSocketDebuggerUrl", "")

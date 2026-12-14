@@ -28,6 +28,7 @@ from video_ai_studio.domain.workflow import AudioOptions, WorkflowError
 from video_ai_studio.licensing.manager import default_manager
 from video_ai_studio.media.audio import validate_music
 from video_ai_studio.providers.speech import VOICES, SpeechSynthesizer
+from video_ai_studio.providers.voice_library import voice_display_name
 from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.ui.background import BrandedDialog
 from video_ai_studio.ui.connectivity import connectivity_monitor
@@ -48,6 +49,8 @@ class AudioOptionsDialog(BrandedDialog):
         super().__init__(parent)
         self.root, self.text, self.speech = root, text, speech
         self._speakers = options.speakers
+        self._voice_id = options.voice_id
+        self.target_language = language
         self.authorize = getattr(
             getattr(parent, "_licensing", None), "require_access", default_manager().require_access
         )
@@ -116,6 +119,8 @@ class AudioOptionsDialog(BrandedDialog):
         self.engine = QComboBox()
         self.engine.addItem(text("voice.engine.edge"), "edge")
         self.engine.addItem(text("voice.engine.windows"), "windows")
+        self.engine.addItem(text("voice.engine.piper"), "piper")
+        self.engine.addItem(text("voice.engine.vieneu"), "vieneu")
         self.engine.setCurrentIndex(self.engine.findData(options.engine))
         self.gender = QComboBox()
         self.gender.addItem(text("voice.female"), "female")
@@ -123,6 +128,18 @@ class AudioOptionsDialog(BrandedDialog):
         self.gender.setCurrentIndex(self.gender.findData(options.gender))
         form.addRow(text("voice.engine"), self.engine)
         form.addRow(text("voice.gender"), self.gender)
+        self.voice_name = QLineEdit(
+            voice_display_name(options.voice_id) or text("voices.automatic")
+        )
+        self.voice_name.setReadOnly(True)
+        self.library_button = QPushButton(text("voices.open"))
+        self.automatic_voice = QPushButton(text("voices.automatic"))
+        voice_row = QHBoxLayout()
+        for widget in (self.voice_name, self.library_button, self.automatic_voice):
+            voice_row.addWidget(widget)
+        form.addRow(text("voices.column.name"), voice_row)
+        self.library_button.clicked.connect(self._open_library)
+        self.automatic_voice.clicked.connect(self._reset_voice)
         self.rate = QSpinBox()
         self.rate.setRange(-50, 50)
         self.rate.setSuffix(" %")
@@ -202,9 +219,9 @@ class AudioOptionsDialog(BrandedDialog):
         self.music_browse.clicked.connect(self._browse_music)
         self.music_remove.clicked.connect(self._remove_music)
         self.music_listen.clicked.connect(self._listen_music)
-        self.engine.currentIndexChanged.connect(self._refresh)
-        self.gender.currentIndexChanged.connect(self._refresh)
-        self.language.currentIndexChanged.connect(self._refresh)
+        self.engine.currentIndexChanged.connect(self._reset_voice)
+        self.gender.currentIndexChanged.connect(self._reset_voice)
+        self.language.currentIndexChanged.connect(self._reset_voice)
         monitor = connectivity_monitor()
         if monitor:
             monitor.changed.connect(self._refresh)
@@ -227,7 +244,49 @@ class AudioOptionsDialog(BrandedDialog):
             music_volume=self.music_volume.value() / 100,
             music_loop=self.music_loop.isChecked(),
             speakers=self._speakers,
+            voice_id=self._voice_id,
         )
+
+    def _reset_voice(self, *_):
+        self._voice_id = ""
+        self.voice_name.setText(self.text("voices.automatic"))
+        self._refresh()
+
+    def _open_library(self):
+        if self._thread:
+            return
+        from video_ai_studio.ui.voice_library_dialog import VoiceLibraryDialog
+
+        try:
+            options = self._options()
+        except WorkflowError as error:
+            self.status.setText(self.text(error.key, **error.params))
+            return
+        dialog = VoiceLibraryDialog(
+            self.root,
+            self.text,
+            self.speech,
+            self,
+            options=options,
+            language=self.language.currentData(),
+            choice_language=self.target_language,
+            authorize=self.authorize,
+        )
+        if dialog.exec() and dialog.chosen:
+            entry = dialog.chosen
+            for widget, value in (
+                (self.engine, entry.engine),
+                (self.gender, entry.gender or options.gender),
+                (self.language, entry.language),
+            ):
+                widget.blockSignals(True)
+                widget.setCurrentIndex(widget.findData(value))
+                widget.blockSignals(False)
+            self._voice_id = entry.id
+            self.voice_name.setText(entry.name)
+            self.consent.setChecked(dialog.consent.isChecked())
+            self.generate.setChecked(True)
+            self._refresh()
 
     def _browse_music(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -285,6 +344,8 @@ class AudioOptionsDialog(BrandedDialog):
         if self._preview_kind == "music":
             self.audio.setVolume(self.music_volume.value() / 100)
         self.generate.setEnabled(free)
+        self.library_button.setEnabled(free)
+        self.automatic_voice.setEnabled(free and bool(self._voice_id))
         for control in (
             self.engine,
             self.gender,
@@ -305,6 +366,10 @@ class AudioOptionsDialog(BrandedDialog):
             self.text(
                 "network.voice_blocked"
                 if online and not internet
+                else "vieneu.hint"
+                if self.engine.currentData() == "vieneu"
+                else "voices.piper_hint"
+                if self.engine.currentData() == "piper"
                 else "voice.online_hint"
                 if online
                 else "voice.offline_hint"

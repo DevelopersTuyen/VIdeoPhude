@@ -1,5 +1,87 @@
 # Trạng thái dự án
 
+## Bản sản phẩm 0.5.12 — 2026-12-14
+
+Đã build và kiểm tra **Video.O.T 0.5.12**, build `release-0.5.12-20261214-210145`.
+Gồm thư viện giọng có tên, VieNeu SDK 3.8.7/25 giọng Việt (có Adam bựa), Piper offline,
+quản lý/tải/nghe/lọc vùng miền và các sửa lỗi Fanpage từ nguồn local trước.
+
+- Gói gửi khách: `dist/Video.O.T-0.5.12-Windows-x64-20261214-210659.zip` — **322,711,360 byte**, 548 file.
+- Bản local: `dist/VideoAIStudio/Video.O.T.exe`; alias `VideoAIStudio.exe` cùng nội dung.
+- Candidate kiểm tra: `dist\release-20261214-210221-2ac660\VideoAIStudio`.
+- ZIP SHA-256: `316c806d5ada2b1e9791fde4c0c1ec5678de7e6f3c981c8819f4c2f2bbdf70cf`.
+- EXE SHA-256: `da7d06b32ca1af946aed2094f31faca73fb11d269a62bf5175c87112c1462423`.
+- **1082 test đạt**, Ruff/format 225 file, pip check; 136 module trong EXE khớp source.
+- Candidate, ZIP giải nén mới và portable local đều qua diagnostics có giọng Windows/Whisper base CPU,
+  UI Việt/Anh, thư viện 25 giọng, artwork/decoder/FFmpeg, cổng offline và startup yêu cầu Key bằng hồ sơ sạch.
+- Không kèm Key/Token/profile/config riêng hoặc trọng số VieNeu/Piper/Whisper/Ollama. Model OCR PP-OCR có sẵn.
+  VieNeu tải chung ~617 MiB trong thư viện sau khi cài. Thông tin bản build: `dist/LATEST_PRODUCT.json`.
+- Cấu hình/nháp/model/output hiện có giữ nguyên; 4857 file riêng không đổi khi build.
+  Portable giữ 6 file dữ liệu ngoài phần chương trình; bản chương trình cũ ở `dist\rollback-before-0.5.12-20261214-210920`.
+
+Giải nén **toàn bộ** ZIP rồi mở `Video.O.T.exe`, giữ `_internal` bên cạnh.
+Mã provider VieNeu lấy từ PYZ + helper trong bundle đã tạo WAV Adam bựa offline dưới ngữ cảnh DLL Windows
+giống frozen; đây là kiểm tra thành phần, không phải thao tác xuất VieNeu toàn luồng trong EXE đã kích hoạt.
+25 giọng/model thật đã kiểm trên nguồn trước. Chưa kiểm trên máy khách sạch độc lập, chưa xác minh GPU VieNeu
+hoặc đăng thật YouTube/TikTok trong lần đóng gói này. Không khẳng định mọi tài khoản/nền tảng luôn đăng được.
+
+## Nguồn local — VieNeu v3 Turbo, 25 giọng Việt gồm Adam bựa (2026-12-14, chưa build)
+
+Thư viện đã có VieNeu với lọc Bắc/Trung/Nam, nam/nữ, nghe thử và chọn giọng có tên. SDK 3.8.7 có
+25 preset (14 nam/11 nữ), khác bảng 23 giọng SDK 3.7.1 trên model card. Adam bựa được tích hợp đúng preset.
+Tải một bộ chung khoảng 617 MiB mở cả 25 giọng, không tải riêng từng tên; yêu cầu 2,5 GiB trống cho cache/cài.
+CPU ONNX FP32, bộ chạy CPython/dependency tải riêng; không yêu cầu Python/CUDA/torch trên máy khách,
+không thay requirements/PyAV/Whisper. Worker offline chặn socket, dùng lại model đã nạp giữa các câu/giọng.
+Mọi artifact có URL/SHA/size cố định; probe đúng roster trước commit. Giữ license và attribution trong bản tải.
+
+25 preset thật đã tạo WAV hợp lệ, gồm Adam bựa; MP4 offline 8 giây có giọng, cancel/restart và đóng worker đạt.
+UI native Việt/Anh, bộ lọc vùng miền đã xem. 28 test thư viện/VieNeu + nhóm hồi quy âm thanh/ảnh đạt;
+toàn dự án **1082 test đạt/exit 0** (193,58 giây), Ruff/format 225 file và source smoke/cleanup đạt.
+Không build EXE hoặc đẩy Git trong lượt này.
+Hướng dẫn và giới hạn: `58-vieneu-voices.md`, `13-validation.md`; chưa đo chất lượng rộng hoặc máy khách.
+
+## Nguồn local — Thư viện giọng đọc có tên và tải offline (2026-12-14, chưa build)
+
+Đã khảo sát nguồn model, ghim phiên bản phù hợp runtime standalone Windows x64 và tích hợp thư viện:
+Cài đặt AI (quản lý/download), Âm thanh & giọng đọc (chọn dùng cho video), Tạo video từ ảnh.
+Lọc tên/ngôn ngữ/nam nữ/bộ đọc/đã có trên máy; nghe thử, xem nguồn/giấy phép, quét giọng Windows,
+cập nhật danh sách Edge online theo thao tác. Tại thời điểm QA: 66 giọng Edge (VI 2/EN 47/ZH 12/JA 2/KO 3).
+Giọng online không tải model được; preview/export cần đồng ý gửi văn bản. Mất mạng khóa thao tác dùng mạng.
+
+Piper có bốn mục tải thực: Việt VAIS1000, Anh LJ Speech (nữ), Joe và John (nam). Chạy CPU, không cần CUDA,
+đọc offline sau tải; UI ghi rõ dataset license và link model card, không gán giới tính khi nguồn không có.
+Model/config/archive kiểm SHA-256, cài staging/repair/hủy; không tự tải khi mở ứng dụng.
+`AudioOptions.voice_id` lưu tên giọng cùng nháp/tác vụ/dự án ảnh; không phá dữ liệu cũ theo nam/nữ.
+
+Đã tạo WAV thật cả bốn model offline dưới thư mục QA riêng có dấu/khoảng trắng; Edge Sonia đọc được,
+MP4 tám giây có âm thanh từ hai dòng phụ đề offline, UI native VI/EN đã xem. 17 test riêng và 66 hồi quy
+phần âm thanh/nhân vật/ảnh đạt; toàn dự án 1071 test/exit 0 (168,24 giây), source smoke/cleanup đạt.
+Ruff/format 222 file đạt; chốt guard chọn giọng cùng ngôn ngữ tác vụ được kiểm lại 17 test thư viện.
+Giữ nguyên dependency lock, config/output cá nhân.
+Không build EXE hoặc đẩy Git trong lượt này. Hướng dẫn: `57-voice-library.md`; giới hạn: `13-validation.md`.
+
+## Nguồn local — Kiểm tra đăng Fanpage, sửa nhận diện tab chuyển hướng (2026-12-14, chưa build)
+
+Bốn tác vụ mới nhất ngày 13/12 lúc 21:01 dừng 5%/`openclaw.wrong_target`, account step lỗi,
+session `attempted=false/phase=prepare`; diagnostic prepare ghi blocked/destination.
+`facebook_session.SCRIPT` đã hỗ trợ `/post/create`, nhưng lớp Python `inspect_page_session` chỉ tìm tab có URL Page
+trước khi chạy script. Nếu Facebook chuyển hướng ngay khi mở Trang thì lớp Python trả destination quá sớm.
+
+Sửa chọn đúng `_work_tab_id` khi có: chấp nhận URL Page hoặc `/post/create` cùng origin trong tab đó,
+sau đó vẫn kiểm tra actor/preview bằng script. Không lấy một tab khác có URL đúng để thay cho tab làm việc sai;
+không tin composer cùng host khi không có tab sở hữu. Giữ đầy đủ bảo vệ draft và danh tính Page.
+Các ca mới đã tái hiện lỗi trước sửa; Chrome thật trên loopback có redirect sang composer đã qua,
+Page đúng được nhận, Page khác bị từ chối. Hướng dẫn tiến độ VI/EN cũng đã đồng bộ với quy tắc 12/12:
+Fanpage có thể hoàn tất 100% không link sau gửi Đăng; không đổi sang bắt buộc chờ permalink.
+
+Thử lại tài khoản thật bằng prepare + publish preflight: Làm Tool, Phim, Decor Trang Trí Sự Kiện,
+Phim ngắn hay đều ready/destination_ready và qua preflight (24,50–29,61 giây mỗi Page).
+Dừng callback trước file selection/dispatch thực tế, không chọn video/nhập caption/Post; không gọi model.
+SHA queue/accounts/sessions trước/sau không đổi. Lịch lỗi cũ giữ nguyên để người dùng chủ động chạy lại.
+1054 hồi quy toàn bộ đạt/exit 0; Ruff/format 218 file và source smoke/cleanup đạt.
+
+Kiểm chứng và giới hạn xem `13-validation.md`; không tự chạy lại tác vụ lỗi hoặc đăng bài mới trong lượt kiểm tra.
+
 ## Nguồn local — Fanpage: bấm Đăng là hoàn tất; batch không bị bài lỗi chặn (2026-12-12, chưa build)
 
 Theo yêu cầu người dùng: tới mốc 95% (đã bấm Đăng một lần và Facebook nhận) là đạt, không bắt chờ link.

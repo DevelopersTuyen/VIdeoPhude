@@ -12,6 +12,8 @@ subprocess.run(
     check=True, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
 )
 datas = [(str(project / "config.example.json"), ".")]
+datas += [(str(project / "src/video_ai_studio/assets/vieneu-runtime.json"), "video_ai_studio/assets")]
+datas += [(str(project / "src/video_ai_studio/assets/vieneu-worker.py"), "video_ai_studio/assets")]
 datas += [(str(project / "src/video_ai_studio/assets/logo.png"), "video_ai_studio/assets")]
 datas += [(str(project / "src/video_ai_studio/assets/bg.png"), "video_ai_studio/assets")]
 support_qr = project / "src/video_ai_studio/assets/support-qr.png"

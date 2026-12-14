@@ -167,6 +167,9 @@ class AISettingsPanel(QWidget):
         narration_hint = QLabel(text("voice.setup_hint"))
         narration_hint.setWordWrap(True)
         narration_layout.addWidget(narration_hint)
+        self.voice_library_button = QPushButton(text("voices.open"))
+        self.voice_library_button.clicked.connect(self._open_voice_library)
+        narration_layout.addWidget(self.voice_library_button)
         layout.addWidget(narration)
         self._groups = [
             (ollama, "ai.translation"),
@@ -178,6 +181,7 @@ class AISettingsPanel(QWidget):
             (guide, "ai.guide"),
             (hint, "ai.whisper_guide"),
             (narration_hint, "voice.setup_hint"),
+            (self.voice_library_button, "voices.open"),
             (self.cuda_help_button, "ai.cuda_help"),
             (self.cuda_guide, "ai.cuda_guide"),
             (self.driver_update, "driver.open"),
@@ -357,6 +361,7 @@ class AISettingsPanel(QWidget):
 
     def _network_changed(self, *_):
         internet = network_policy().internet_allowed
+        self.voice_library_button.setEnabled(not self.busy)
         self.network_status.refresh()
         self.openclaw_button.setEnabled(
             not self.busy
@@ -415,6 +420,20 @@ class AISettingsPanel(QWidget):
         finally:
             if timer_active and not controller._closed:
                 controller.timer.start()
+
+    def _open_voice_library(self):
+        if self.busy:
+            return
+        from video_ai_studio.providers.speech import SpeechSynthesizer
+        from video_ai_studio.runtime import project_root
+        from video_ai_studio.ui.voice_library_dialog import VoiceLibraryDialog
+
+        root = self._openclaw_root or project_root()
+        speech = SpeechSynthesizer(root)
+        try:
+            VoiceLibraryDialog(root, self.text, speech, self, selectable=False).exec()
+        finally:
+            speech.vieneu.close()
 
     @property
     def busy(self):

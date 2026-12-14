@@ -1,5 +1,34 @@
 # Backlog triển khai
 
+- [x] F87 (2026-12-14): build product 0.5.12; 1082 test, diagnostics EXE/cổng Key, ZIP mới và portable đạt;
+  VieNeu 25 giọng/metadata/helper được đóng gói, không kèm model tải riêng. Dữ liệu portable giữ nguyên.
+  Bằng chứng và SHA tại `14-windows-release.md`, `13-validation.md`; mã nguồn phát hành trên nhánh main của repo dự án.
+
+- [x] F86 (2026-12-14, đã đóng gói 0.5.12): VieNeu SDK 3.8.7, 25 preset Việt có Adam bựa;
+  một bộ tải chung ~617 MiB, Windows x64/CPU/ONNX FP32, Python/dependency riêng, không sửa Whisper.
+  Metadata vùng/giới tính/kiểu đọc, nghe/chọn/lưu giọng trong tác vụ và dự án ảnh; worker giữ model trong RAM,
+  hủy/timeout/reset/đóng ứng dụng. SHA/pin/staging/probe trước commit, worker chặn socket mạng.
+  Cả 25 giọng thật tạo PCM offline; MP4 Adam bựa, cancel/restart và native UI VI/EN/vùng miền đạt.
+  28 test thư viện/VieNeu đạt; toàn dự án 1082 test/exit 0, Ruff/format 225 file và source smoke/cleanup đạt.
+  Tài liệu `58-vieneu-voices.md`; chưa build EXE, chưa kiểm máy khách/GPU VieNeu.
+
+- [x] F85 (2026-12-14, đã đóng gói 0.5.12): thư viện giọng có tên, lọc VI/EN/ZH/JA/KO/nam nữ/bộ đọc,
+  nghe thử có đồng ý online, quét Windows, cập nhật catalogue Edge theo thao tác, tải Piper offline CPU.
+  Tích hợp màn âm thanh, video từ ảnh và quản lý model trong Cài đặt AI; giữ lựa chọn theo tác vụ/nháp.
+  Bốn model thật VAIS1000/LJ Speech/Joe/John đã đọc offline trên đường dẫn Unicode; Edge Sonia và MP4 offline đạt.
+  SHA-256/version pin, hủy/repair, worker UI và nguồn giấy phép; hướng dẫn `57-voice-library.md`.
+  1071 hồi quy/exit 0, 17 test thư viện sau chốt guard ngôn ngữ, Ruff/format 222 file và source smoke/cleanup đạt;
+  không coi chất lượng giọng hay máy khách đã được kiểm chứng rộng.
+
+- [x] F84 (2026-12-14, đã đóng gói 0.5.12): sửa lớp Python chọn tab khi Page tự chuyển `/post/create` trước inspect;
+  chỉ nhận tab sở hữu, tiếp tục kiểm tra đúng actor/preview, không dùng nhầm tab khác hoặc host khác.
+  Thêm hồi quy URL có dấu /, query và ưu tiên tab sở hữu; Chrome loopback redirect đúng/sai actor đạt.
+  Bốn Page thật prepare/destination_ready/publish preflight đạt, dừng trước chọn tệp/Post;
+  SHA queue/accounts/sessions không đổi, không chạy lại bài lỗi.
+  1054 hồi quy toàn bộ/exit 0, Ruff/format 218 file và source smoke/cleanup đạt.
+  Đồng bộ nhãn hướng dẫn VI/EN và tài liệu với quy tắc Fanpage 100% không bắt buộc có link từ 12/12.
+  Bằng chứng tại `13-validation.md`; không tự retry các lịch đang lỗi hoặc Post mới để kiểm tra.
+
 - [x] F83 (local 2026-12-08, chưa build): native Facebook composer/Edit reel/Reel settings, caption/AI/Public/video,
   chờ upload, Post một lần, bỏ riêng offer WhatsApp và đối chiếu permalink/author/caption/video.
   Feed không có article/lazy timestamp được hỗ trợ; chặn hashtag thành permalink, mở rộng caption bị thu gọn.

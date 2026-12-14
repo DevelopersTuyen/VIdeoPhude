@@ -42,6 +42,7 @@ from video_ai_studio.domain.image_video import (
 from video_ai_studio.domain.workflow import AudioOptions, WorkflowError
 from video_ai_studio.media.image_video import load_image
 from video_ai_studio.providers.image_reader import OllamaImageReader
+from video_ai_studio.providers.voice_library import voice_display_name
 from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.services.image_video import ImageVideoService
 from video_ai_studio.services.job_queue import job_context
@@ -217,7 +218,7 @@ class ImageVideoDialog(ContentTaskDialog):
         voice_box = QGroupBox()
         self._bindings.append((voice_box.setTitle, "image_video.voice"))
         voice = QHBoxLayout(voice_box)
-        self.engine = self._combo(("edge", "windows"))
+        self.engine = self._combo(("edge", "windows", "piper", "vieneu"))
         self.gender = self._combo(("female", "male"))
         voice.addWidget(self.engine)
         voice.addWidget(self.gender)
@@ -234,6 +235,8 @@ class ImageVideoDialog(ContentTaskDialog):
         self.listen = self._button("voice.listen", self._listen)
         voice.addWidget(self.listen)
         body.addWidget(voice_box)
+        self.voice_library_button = self._button("voices.open", self._open_voice_library)
+        body.addWidget(self.voice_library_button)
         self.consent = QCheckBox()
         self._bindings.append((self.consent.setText, "image_video.consent"))
         body.addWidget(self.consent)
@@ -288,6 +291,8 @@ class ImageVideoDialog(ContentTaskDialog):
         self.title.textChanged.connect(self._changed)
         self.original.textChanged.connect(self._texts_changed)
         self.spoken.textChanged.connect(self._texts_changed)
+        for combo in (self.language, self.engine, self.gender):
+            combo.currentIndexChanged.connect(self._reset_voice)
         for combo in (
             self.aspect,
             self.size,
@@ -413,8 +418,43 @@ class ImageVideoDialog(ContentTaskDialog):
                 rate=self.rate.value(),
                 pause_ms=self.pause.value(),
                 allow_online=self.consent.isChecked(),
+                voice_id=self._project.audio.voice_id,
             ),
         )
+
+    def _reset_voice(self, *_):
+        if not self._loading:
+            self._project = replace(self._project, audio=replace(self._project.audio, voice_id=""))
+
+    def _open_voice_library(self):
+        if self.busy:
+            return
+        from video_ai_studio.ui.voice_library_dialog import VoiceLibraryDialog
+
+        dialog = VoiceLibraryDialog(
+            self.root,
+            self.text,
+            self.speech,
+            self,
+            options=self._values().audio,
+            language=self.language.currentData(),
+            authorize=self.authorize,
+        )
+        if dialog.exec() and dialog.chosen:
+            entry = dialog.chosen
+            for widget, value in (
+                (self.engine, entry.engine),
+                (self.gender, entry.gender or self.gender.currentData()),
+                (self.language, entry.language),
+            ):
+                widget.blockSignals(True)
+                widget.setCurrentIndex(widget.findData(value))
+                widget.blockSignals(False)
+            self._project = replace(
+                self._project, audio=replace(self._project.audio, voice_id=entry.id)
+            )
+            self.consent.setChecked(dialog.consent.isChecked())
+            self._changed()
 
     def _changed(self, *_):
         if self._loading:
@@ -739,6 +779,15 @@ class ImageVideoDialog(ContentTaskDialog):
         for button in (self.read_one, self.use_text):
             button.setEnabled(free and has_scene)
         self.read_all.setEnabled(free and bool(self._project.scenes))
+        self.voice_library_button.setEnabled(free)
+        self.voice_library_button.setText(
+            self.text("voices.open")
+            + (
+                f" · {voice_display_name(self._project.audio.voice_id)}"
+                if self._project.audio.voice_id
+                else ""
+            )
+        )
         online = self.engine.currentData() == "edge"
         internet = network_policy().internet_allowed
         self.engine.model().item(self.engine.findData("edge")).setEnabled(internet)
@@ -748,6 +797,10 @@ class ImageVideoDialog(ContentTaskDialog):
             self.text(
                 "network.voice_blocked"
                 if online and not internet
+                else "vieneu.hint"
+                if self.engine.currentData() == "vieneu"
+                else "voices.piper_hint"
+                if self.engine.currentData() == "piper"
                 else "voice.online_hint"
                 if online
                 else "voice.offline_hint"

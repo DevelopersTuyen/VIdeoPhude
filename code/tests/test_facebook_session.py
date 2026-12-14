@@ -41,7 +41,7 @@ def browser(monkeypatch, states, *, endpoint=None):
             pass
 
         def ws_connect(self, address):
-            assert address == endpoint or address.startswith("ws://127.0.0.1:18888/")
+            assert address == endpoint if endpoint else address.startswith("ws://127.0.0.1:18888/")
             return Socket()
 
     class Runtime:
@@ -64,6 +64,74 @@ def browser(monkeypatch, states, *, endpoint=None):
     monkeypatch.setattr(facebook_session.aiohttp, "ClientSession", lambda **_: Client())
     monkeypatch.setattr(facebook_session.asyncio, "sleep", no_delay)
     return Runtime(), target, calls
+
+
+@pytest.mark.parametrize("suffix", ["", "/", "?ref=page"])
+@pytest.mark.parametrize("extra_page", [False, True])
+def test_page_redirect_to_full_composer_uses_only_the_owned_work_tab(
+    monkeypatch, suffix, extra_page
+):
+    endpoint = "ws://127.0.0.1:18888/devtools/page/working"
+    runtime, target, calls = browser(
+        monkeypatch,
+        [{"ready": True, "reason": "none", "page": "create"}] * 2,
+        endpoint=endpoint,
+    )
+    runtime._work_tab_id = "working"
+
+    async def tabs(method, path):
+        assert (method, path) == ("GET", "/json/list")
+        other = (
+            [
+                {
+                    "id": "other",
+                    "type": "page",
+                    "url": target,
+                    "webSocketDebuggerUrl": endpoint + "-other",
+                }
+            ]
+            if extra_page
+            else []
+        )
+        return other + [
+            {
+                "id": "working",
+                "type": "page",
+                "url": "https://www.facebook.com/post/create" + suffix,
+                "webSocketDebuggerUrl": endpoint,
+            },
+        ]
+
+    runtime._browser_request = tabs
+    result = facebook_session.prepare_page_session(runtime, target, "Page A", Event())
+    assert result["ready"] and result["page"] == "create"
+    assert sum(c["method"] == "Page.reload" for c in calls) == 1
+
+
+@pytest.mark.parametrize(
+    "url,pinned",
+    [
+        ("https://www.facebook.com/post/create", None),
+        ("https://other.example/post/create", "working"),
+        ("https://www.facebook.com/profile.php?id=9999", "working"),
+    ],
+)
+def test_full_composer_or_another_page_is_not_trusted_without_the_owned_tab(
+    monkeypatch, url, pinned
+):
+    runtime, target, calls = browser(monkeypatch, [])
+    if pinned:
+        runtime._work_tab_id = pinned
+
+    async def tabs(*_):
+        rows = [{"id": "working", "type": "page", "url": url}]
+        if pinned:
+            rows.append({"id": "other", "type": "page", "url": target})
+        return rows
+
+    runtime._browser_request = tabs
+    result = facebook_session.prepare_page_session(runtime, target, "Page A", Event())
+    assert result == {"ready": False, "reason": "destination"} and not calls
 
 
 def test_switch_context_waits_for_loaded_composer_and_refreshes_stale_tabs(monkeypatch):

@@ -1,7 +1,26 @@
-Video.O.T 0.5.11 — WINDOWS 64-BIT
+Video.O.T 0.5.12 — WINDOWS 64-BIT
 
 Mở Video.O.T.exe. Giữ nguyên thư mục _internal bên cạnh EXE.
 Bản portable không cần cài Python. Cấu hình, cache và kết quả nằm cạnh EXE.
+
+MỚI TRONG 0.5.12 — THƯ VIỆN GIỌNG ĐỌC VÀ CÁC SỬA LỖI ĐĂNG FANPAGE
+- Cài đặt AI → Chung → Thư viện giọng đọc: nghe thử, tìm/lọc giọng, cập nhật giọng Edge,
+  quét giọng Windows và tải model offline.
+- VieNeu v3 Turbo có 25 giọng Việt, gồm Adam bựa. Chọn bộ VieNeu, bấm Tải để lấy một bộ
+  dùng chung khoảng 617 MB cho cả 25 giọng. Cần 2,5 GB trống cho cài đặt/cache tải.
+  Đọc trên CPU, không cần CUDA/Python cài riêng. Có lọc Bắc/Trung/Nam, nam/nữ và nghe thử.
+- Để chọn giọng cho video: Âm thanh & giọng đọc → Thư viện giọng đọc → Dùng giọng này → Áp dụng.
+  Lưu / xuất lại video để tạo giọng. Lựa chọn lưu theo tác vụ/dự án; có trong tạo video từ ảnh.
+- Piper offline có VAIS1000 (Việt), LJ Speech/Joe/John (Anh). Chỉ tải giọng cần dùng.
+- Edge cần Internet và cho phép gửi văn bản; không tải được model Edge về máy.
+  Adam Tốp Tốp là giọng API online khác, chưa có trong bộ 25 giọng offline này.
+- Cài đặt AI được chia tab Dịch / Nhận dạng / Phần cứng / Chung. Nền và chữ theo giao diện ứng dụng.
+- Fanpage: giữ đúng tab/Trang khi chuyển sang màn soạn bài, chọn tệp trực tiếp, điền nội dung,
+  qua các màn Reel và bỏ gợi ý WhatsApp. Hàng đợi chạy lần lượt, nơi lỗi không giữ các nơi sau.
+  Sau khi Facebook nhận lệnh Đăng, tác vụ có thể hoàn tất 100% mà chưa có link bài; xem lại trên Page.
+- Đăng Fanpage dùng browser riêng và cần đăng nhập đúng quyền Page. YouTube/TikTok qua OpenClaw
+  vẫn cần cấu hình model và kiểm tra tài khoản. Không có cam kết đăng được mọi nguồn/tài khoản.
+- Gói không kèm trọng số VieNeu/Piper/Whisper/Ollama hoặc dữ liệu cá nhân; tải riêng trong ứng dụng.
 
 MỚI TRONG 0.5.11 — ALBUM, KHUNG CHE/CHỮ VÀ CÔNG CỤ TẠO/EDIT VIDEO
 - Tải album Douyin thành MP4, giữ nhạc gốc; có ảnh/nhạc riêng và tiếp tục phần đang dở.

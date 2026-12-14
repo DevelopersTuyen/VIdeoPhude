@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "video-ai-studio"
-version = "0.5.11"
+version = "0.5.12"
 description = "Windows desktop workspace for Vietnamese video translation and subtitles"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -23,7 +23,7 @@ video-ai-studio = "video_ai_studio.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-video_ai_studio = ["assets/*.png", "assets/*.ico", "providers/*.js"]
+video_ai_studio = ["assets/*.png", "assets/*.ico", "assets/*.json", "assets/vieneu-worker.py", "providers/*.js"]
 
 [tool.ruff]
 target-version = "py312"

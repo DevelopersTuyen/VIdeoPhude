@@ -1,6 +1,6 @@
 # Luồng từng yêu cầu và từng nơi đăng
 
-Nguồn local 2026-12-08, chưa build. Tiếp nối [OpenClaw](54-openclaw-publishing.md)
+Nguồn local cập nhật 2026-12-14, chưa build. Tiếp nối [OpenClaw](54-openclaw-publishing.md)
 và [nhiều nơi/Telegram](55-multi-platform-telegram.md).
 
 ## Cách dùng
@@ -33,10 +33,12 @@ Mỗi lần tạo lịch cho nhiều nơi có một `batch_id`, thứ tự nơi 
 Hàng đợi chọn theo giờ đăng, sau đó thứ tự đã chọn. Nếu đổi giờ một nơi sang muộn hơn,
 các nơi tới hạn sớm hơn được chạy trước; không giữ mọi dòng theo thứ tự giờ cũ.
 
-Một nơi phải hoàn tất và đối chiếu kết quả trước khi chuyển tới nơi tiếp theo.
+Một nơi phải kết thúc lượt hiện tại trước khi chuyển tới nơi tiếp theo.
 Nếu đang đợi nền tảng xử lý, lịch mới không chen vào trong lúc chờ lượt kiểm tra kế tiếp.
-Nếu một nơi cùng yêu cầu lỗi, tạm dừng hoặc chưa rõ kết quả, nơi sau ghi **Đợi nơi đăng trước**
-và tên nơi đang giữ lượt. Retry/kiểm tra nơi đó, hoặc hủy lịch đó khi không tiếp tục.
+Theo quy tắc cập nhật 12/12, nơi trước còn queued/uploading/committing/processing thì nơi sau ghi
+**Đợi nơi đăng trước**. Nơi trước đã hoàn tất, lỗi, tạm dừng, hủy hoặc chưa rõ thì nơi sau được chạy tiếp;
+bài lỗi giữ riêng để người dùng kiểm tra. Bản soạn chưa giải quyết trong browser vẫn có thể chặn bước mở Trang
+để tránh mất nội dung; quy tắc batch không tự xóa draft hoặc tự đăng lại.
 Không tự hủy/đăng lại một bài có thể đã được gửi. Một yêu cầu khác không cùng batch vẫn có thể chạy
 khi không có lượt xử lý nền tảng đang chờ và trình duyệt không còn nội dung cần bảo vệ.
 
@@ -49,12 +51,14 @@ Nhật ký được ghi từ lượt thực hiện tiếp theo; không tự ch�
 - Bước 5 hoàn tất nghĩa là công cụ trình duyệt đã chấp nhận thao tác chọn tệp;
   không bảo đảm upload mạng đã hoàn tất. Bước 6 phản ánh thao tác nhập nội dung đã được công cụ chấp nhận.
   Với Fanpage, ứng dụng trực tiếp chọn tệp staging vào input video trong composer đã kiểm tra tư cách;
-  đối chiếu tên/kích thước từ change và preview trước khi đánh xong bước này. Model nhận composer có video sẵn,
-  không phải tự tìm input hoặc mở lại hộp chọn file. YouTube/TikTok vẫn dùng công cụ browser của agent.
+  đối chiếu tên/kích thước từ change và preview trước khi đánh xong bước này. Fanpage đi tiếp bằng các bước native;
+  YouTube/TikTok vẫn dùng công cụ browser của agent.
 - Chờ model không tự làm các bước hoàn tất. Khi browser tool báo lỗi, ghi số lỗi tại bước đang xử lý,
   giữ trạng thái chờ/chạy để thấy OpenClaw có phục hồi hay không.
-- Bước 7 chưa thành công chỉ vì đã bấm nút; vẫn cần phản hồi và bước 8 đọc được trang video phù hợp.
-  Chỉ 100% sau đối chiếu bằng provider hiện có.
+- Fanpage: theo yêu cầu 12/12, sau khi gửi Đăng một lần chỉ tìm link tối đa khoảng 60 giây. Chưa thấy link
+  vẫn có thể hoàn tất 100% bằng biên nhận `facebook_submit`; Facebook có thể còn xử lý video.
+  Vì vậy 100% không bảo đảm video đã công khai/xử lý xong hoặc có permalink để mở.
+  Có link tìm được thì đối chiếu và lưu như cũ. YouTube/TikTok vẫn cần biên nhận/link theo provider.
 - Một bước không quan sát được có thể ghi **Xác nhận từ kết quả** sau khi kết quả cuối đã được đối chiếu.
   Không bịa thời gian đo riêng cho bước đó. Thời gian chờ/đã chạy được giữ tại lần lưu cuối,
   dừng khi pause/lỗi; mở lại không tính thời gian máy đã tắt vào thời gian chạy.

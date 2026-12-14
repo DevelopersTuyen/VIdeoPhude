@@ -24,6 +24,9 @@ from video_ai_studio.domain.workflow import (
     check_cancel,
 )
 from video_ai_studio.media.subtitles import _run_export, ffmpeg_executable
+from video_ai_studio.providers.piper_speech import PiperSpeech
+from video_ai_studio.providers.vieneu_speech import VieNeuSpeech
+from video_ai_studio.providers.voice_library import PIPER_MODELS, VIENEU_VOICES, edge_entry
 from video_ai_studio.services.connectivity import network_policy
 
 SAMPLE_RATE = 24000
@@ -154,7 +157,13 @@ class SpeechSynthesizer:
     # many times (30 attempts, ~1.5 min of waiting at most per group, cancellable).
     EDGE_RETRY_DELAYS = (1,) * 9 + (2,) * 10 + (5,) * 10
 
-    def __init__(self):
+    def __init__(self, root=None):
+        if root is None:
+            from video_ai_studio.runtime import project_root
+
+            root = project_root()
+        self.piper = PiperSpeech(root)
+        self.vieneu = VieNeuSpeech(root)
         self._installed = None
 
     def windows_voices(self, cancel: Event) -> list[dict]:
@@ -163,14 +172,52 @@ class SpeechSynthesizer:
         return self._installed
 
     def voice(self, language: str, options: AudioOptions, cancel: Event) -> str:
+        if options.engine == "vieneu":
+            if language != "vi":
+                raise WorkflowError("voices.language_mismatch", language=language)
+            entry = next((v for v in VIENEU_VOICES if v.id == options.voice_id), None)
+            if not options.voice_id:
+                default = "Hải Đăng" if options.gender == "male" else "Trúc Ly"
+                entry = next(v for v in VIENEU_VOICES if v.name == default)
+            if entry is None:
+                raise WorkflowError("voices.unknown")
+            self.vieneu.verify(cancel)
+            return entry.id
         if options.engine == "edge":
             if language not in VOICES:
                 raise WorkflowError("voice.language", language=language)
+            if options.voice_id:
+                try:
+                    entry = edge_entry(options.voice_id, options.gender)
+                except ValueError as error:
+                    raise WorkflowError("voices.unknown") from error
+                if entry.language != language:
+                    raise WorkflowError("voices.language_mismatch", language=language)
+                return entry.id
             return VOICES[language][0 if options.gender == "female" else 1]
+        if options.engine == "piper":
+            entry = PIPER_MODELS.get(options.voice_id, (None,))[0]
+            if not options.voice_id:
+                entry = next(
+                    (
+                        v
+                        for v, _ in PIPER_MODELS.values()
+                        if v.language == language and v.gender in {"", options.gender}
+                    ),
+                    None,
+                )
+            if entry is None:
+                raise WorkflowError("voices.unknown")
+            if entry.language != language:
+                raise WorkflowError("voices.language_mismatch", language=language)
+            self.piper.verify(entry.id, cancel)
+            return entry.id
         matching = [
             v
             for v in self.windows_voices(cancel)
-            if v["language"] == language and v["gender"] == options.gender
+            if v["language"] == language
+            and v["gender"] == options.gender
+            and (not options.voice_id or v["name"] == options.voice_id)
         ]
         if not matching:
             raise WorkflowError("voice.not_installed", language=language, gender=options.gender)
@@ -337,6 +384,10 @@ class SpeechSynthesizer:
                             boundaries = asyncio.run(
                                 self._edge(part, voice, options, raw, cancel, report)
                             )
+                    elif options.engine == "piper":
+                        self.piper.synthesize(voice, part, raw, cancel)
+                    elif options.engine == "vieneu":
+                        self.vieneu.synthesize(voice, part, raw, cancel, report)
                     else:
                         locale = next(
                             v["locale"] for v in self.windows_voices(cancel) if v["name"] == voice

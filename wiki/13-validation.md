@@ -1,5 +1,140 @@
 # Bản ghi kiểm chứng — 2026-11-30
 
+## Phát hành Windows 0.5.12 — 2026-12-14
+
+- Bump pyproject/PE/README sang 0.5.12, build bằng `build.ps1` với requirements lock hiện tại và policy bắt buộc Key.
+- Candidate đầu phát hiện NameError do import translate cục bộ trong phần diagnostics mới; đã bỏ import dư,
+  kiểm lại source smoke đạt rồi build candidate khác. Bản đầu không được đưa vào gói khách/canonical.
+- Hồi quy release: **1082 passed in 191.00s**, exit 0 (`logs/release-0512-regression.xml`).
+  Ruff check/format 225 file và pip check đạt; source smoke `logs/release-0512-source-smoke.json` ok=true.
+- Build cuối `release-0.5.12-20261214-210145`: 176.25 giây; source policy restored=true,
+  protected_files=4857, protected_changes=[] (`logs/release-0512-build.json`).
+- `validate_release_0512.py`: candidate/ZIP fresh/canonical đều smoke + speech + model + normal license gate đạt.
+  `logs/release-0512-{candidate,archive,canonical}-{packaged-smoke,native-license-startup}.json`.
+  EXE version0.5.12, voice_library_ui/vi_en/offline_gate/region=true, vieneu_presets=25/helper_bundled=true,
+  license_enforced=true/online_features_unlocked=false/diagnostic_cleanup_complete=true.
+- `package_release_0512.py`: 136 module PYZ khớp source, policy enabled, PE0.5.12,
+  manifest/helper/artwork/JS bytes đúng, ZIP allowlist 548 file/CRC đạt; không kèm dữ liệu riêng/model giọng.
+  ZIP `Video.O.T-0.5.12-Windows-x64-20261214-210659.zip`, SHA `316c806d5ada2b1e9791fde4c0c1ec5678de7e6f3c981c8819f4c2f2bbdf70cf`.
+- `validate_bundled_vieneu_0512.py`: code provider lấy từ PYZ và helper của gói, Windows DLL search giống frozen,
+  model QA sẵn có, offline Adam bựa tạo WAV215084 byte trong20,88 giây, worker đóng; component_test_only=true.
+  Không coi đó là export VieNeu qua UI EXE đã kích hoạt hoặc kiểm máy khách độc lập.
+- Portable canonical giữ 6 file dữ liệu ngoài chương trình; alias SHA khớp,
+  rollback chương trình ở `dist\rollback-before-0.5.12-20261214-210920`. Latest manifest `dist/LATEST_PRODUCT.json` phase=complete.
+- Audit thay đổi Git: không thấy mẫu private key/GitHub/OpenAI/Telegram token trong các tệp chuẩn bị commit;
+  runtime/model/config/cache/private bị ignore. Binary ZIP giữ ở dist local; mã nguồn/tài liệu đưa lên repo.
+- Không đăng Facebook/YouTube/TikTok hoặc gửi Telegram thật để kiểm bản build. Giới hạn mạng/GPU theo các mục trước.
+
+## VieNeu SDK 3.8.7 và 25 preset thật — 2026-12-14, chưa build
+
+- Nguồn PyPI SDK 3.8.7 + model card/repo chính thức; wheel SHA
+  `bc117105dc0206fa61132a777def858c917044c830509e17c80123c76dbf36e2`.
+  Manifest `assets/vieneu-runtime.json`: 28 wheel + CPython embeddable 3.12.10 + 16 artifact model/codec/license,
+  tổng 617,118 MiB. Model FP32 commit b5daee790bf7f94da74232259b4d8388dd2b80a7;
+  codec ONNX commit ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae. Không dùng main/latest trên máy khách.
+- `build/validate_vieneu.py`: cài thật trong `build/vieneu-qa/Thử giọng Việt/`, path Unicode/khoảng trắng,
+  probe nạp model và đủ roster thành công (140,33 giây gồm download/cache/extract/probe).
+  Đọc Hải Đăng/Trúc Ly/Ngọc Trân/Kim Thanh offline ra PCM thật, RMS >3200, không cần GPU.
+- `build/validate_vieneu_all_voices.py`: **25/25** preset tạo WAV mono PCM16 24 kHz hợp lệ từ câu tự viết,
+  socket child bị khóa + HF offline. Một PID 8736 được dùng xuyên 25 giọng, không nạp model lại mỗi tên.
+  `all-voices-validation.json` và 25 WAV thật: 1,44–2,88 giây âm thanh/mẫu, RMS >2700;
+  Adam bựa 92204 byte, 1,92 giây. SDK GPU/performance marketing không dùng làm kết quả kiểm chứng này.
+- `build/validate_vieneu_export_ui.py`: MP4 Adam bựa **52748 byte**, audio decode **8,021 giây**, RMS float ~0,084.
+  Mẫu dài `adam-bua-preview.wav` **435884 byte**. Kết quả MP4 dùng các nhóm giọng thật trong cache;
+  không nhầm việc dùng lại cache với đo tốc độ sinh mới.
+  Cancel lúc worker đang sinh bỏ output, đóng process; lần kế tiếp PID mới đọc thành công.
+  `ui-export-validation.json`: cancel_and_restart=true, worker_closed=true, ui_vi_en_region=true.
+  Native Windows + Segoe UI10, chụp/xem `vieneu-library-vi.png`, `vieneu-library-en.png`,
+  `vieneu-central-en.png`: đúng 25 hàng, Adam bựa, metadata vùng/giới tính/size chung, đổi EN và Trung còn 2 hàng.
+- Phép thử đầu phát hiện cancel ngay lúc verify trước synth chưa đóng worker idle; đã đưa cleanup vào scope
+  toàn yêu cầu và kiểm lại cancel/restart thật. Verify toàn bộ chạy trước worker mới; worker đã nạp giữ model
+  trong RAM và bỏ quét hàng nghìn tệp mỗi câu khi marker không đổi. Một lượt script sau cache hit không có PID
+  vì không cần synth; sửa helper warm rõ ràng trước phép thử hủy, không coi đây là lỗi pipeline.
+- `pytest code/tests/test_vieneu.py code/tests/test_voice_library.py -q --tb=short`:
+  **28 passed in 4.23s**, exit 0. Bao gồm consent/offline, pin/roster/Adam, shared download unlock25,
+  region/gender/VI-EN, reuse/cancel/error/timeout/ZIP và persistence.
+- Nhóm thư viện + narration/speech_speed/image_video: **55 passed in 14.01s**, exit 0.
+- `.venv/Scripts/python.exe -X utf8 -m pytest code/tests UngdungQuanLyKey/tests -q --tb=short -o faulthandler_timeout=60 --junitxml=logs/vieneu-regression.xml`:
+  **1082 passed in 193.58s**, exit 0. Chốt nhãn tải chung 25 giọng sau đó: 28 test thư viện/VieNeu
+  đạt trong 4,07 giây. Ruff check + format **225 file** đạt.
+- `python -X utf8 -m video_ai_studio --smoke-test --smoke-report logs/vieneu-source-smoke.json`:
+  ok=true, workspace/preferences riêng, diagnostic_cleanup_complete=true, exit 0.
+- Không thay dependency lock ứng dụng; packaging source đã thêm manifest/helper vào spec/package-data,
+  **chưa build hoặc kiểm EXE**. Không gửi phụ đề khách ra online, không đăng bài/Telegram hay đẩy Git.
+  Không khẳng định chất lượng nghe/ngữ điệu tất cả nội dung, GPU VieNeu hoặc máy khách đã được kiểm chứng.
+
+## Thư viện giọng đọc, model thật và xuất MP4 — 2026-12-14, chưa build
+
+- Nguồn: GitHub Piper release/Edge TTS và model card Hugging Face v1.0.0, đối chiếu API blob SHA/size.
+  Pin commit `375a0fe641dea077c2a47b4e9a056d6da521eed3`, runtime archive SHA
+  `f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea`.
+  Không dùng main vì model retrain mới có yêu cầu runtime khác; không đưa dataset Unknown/NC vào tải.
+- `.venv/Scripts/python.exe -X utf8 build/validate_voice_library.py`: tải/kiểm model + runtime thật,
+  root `build/voice-library-qa/Thử giọng tiếng Việt/`. Sau mỗi cài đặt đặt NetworkPolicy offline rồi tạo WAV:
+
+  | Model | Thời gian tạo mẫu | Âm thanh | RMS PCM16 |
+  | --- | --- | --- | --- |
+  | VAIS1000 | 2,50 giây | 4,323 giây | 5424 |
+  | LJ Speech | 3,83 giây | 6,181 giây | 4300 |
+  | Joe | 3,03 giây | 5,519 giây | 4023 |
+  | John | 3,44 giây | 6,401 giây | 3984 |
+
+  `validation.json` + bốn WAV thật trong root QA; mẫu tự viết, không gửi phụ đề khách.
+  Số đo chỉ của mẫu ngắn trên máy phát triển, không là cam kết tốc độ hoặc chất lượng trên máy khách.
+- `.venv/Scripts/python.exe -X utf8 build/validate_voice_library_ui_export.py`: Edge list thật trả 66 giọng,
+  cache chính xác VI 2/EN 47/ZH 12/JA 2/KO 3; preview `en-GB-SoniaNeural` WAV 179756 byte.
+  Tắt gate Internet, căn hai dòng VI bằng Piper và xuất `narrated-offline.mp4`: 46311 byte,
+  decode audio thật 8,021 giây, RMS float ~0,122, có video H.264 và audio AAC.
+  Native Qt Windows + Segoe UI 10: chụp/xem `voice-library-vi.png`, `voice-library-en.png`,
+  `voice-library-piper-en.png`, cửa sổ 1000×740, tên/nguồn/nút và trạng thái offline đọc được.
+  QA offscreen không nạp font hệ thống đúng (ô vuông), đã thay bằng Windows platform để kiểm chứng hiển thị.
+- `pytest code/tests/test_voice_library.py -q --tb=short`: **17 passed in 2.64s**, exit 0.
+  Bao gồm voice_id roundtrip/mismatch/Windows named, không gửi preview nếu chưa đồng ý,
+  catalogue cancel/cache, checksum/size, ZIP traversal/symlink/case collision, install/repair model/runtime
+  bằng fixture nhỏ, UI worker ngoài main thread/close-cancel/VI-EN/network gate.
+  Fixture repair không phải bằng chứng model thật; WAV/MP4 phía trên là phép kiểm binary thật riêng.
+- Nhóm sẵn có `test_narration.py test_speech_speed.py test_batch_voices_clips.py test_translation_speech.py
+  test_image_video.py`: **66 passed in 19.41s**, exit 0.
+- `.venv/Scripts/python.exe -X utf8 -m pytest code/tests UngdungQuanLyKey/tests -q --tb=short -o faulthandler_timeout=60 --junitxml=logs/voice-library-regression.xml`:
+  **1071 passed in 168.24s**, process exit 0. Sau chốt guard ngôn ngữ/preview mẫu theo dòng chọn:
+  riêng `test_voice_library.py` **17 passed in 2.77s**, exit 0.
+- Ruff check đạt, format 222 file đạt.
+- `.venv/Scripts/python.exe -X utf8 -m video_ai_studio --smoke-test --smoke-report logs/voice-library-source-smoke.json`:
+  source smoke thành công, process exit 0; workspace/preferences QA riêng được dọn.
+- Không thay lockfile/PyAV/faster-whisper; không build EXE, không đẩy Git, không đăng bài hoặc gửi Telegram.
+  Không coi đây là chứng minh độ tự nhiên, mọi giọng Edge luôn sẵn sàng, hay tương thích máy khách chưa thử.
+
+## Kiểm tra Fanpage và lớp chọn tab trước inspect — 2026-12-14, chưa build
+
+- Đọc lịch/diagnostic mới nhất: bốn Page ngày 13/12 lúc 21:01 failed/5%/wrong_target,
+  account step lỗi và `attempted=false`; prepare trả blocked/destination trước chọn tệp.
+  Helper `build/review_fanpage_state.py` chỉ đọc metadata và tab đang mở, không điều hướng/post.
+  Browser riêng không còn chạy tại thời điểm đọc; không suy đoán trạng thái đăng nhập từ dữ liệu này.
+- Thêm hồi quy ở `test_facebook_session.py`: ba biến thể URL create (trống, /, query) ưu tiên đúng work tab
+  ngay cả khi tab khác có URL Page; từ chối composer không sở hữu, host lạ và work tab trỏ Page khác.
+  Trước sửa: 5 failed/1 passed (`logs/fanpage-redirect-before.txt`); lỗi lớp chọn tab được tái hiện.
+  Bổ sung cả trường hợp chỉ còn tab creator, không có tab Page cũ. Nhóm session/state-script/OpenClaw sau sửa:
+  **82 passed in 5.49s**, exit 0 (`logs/fanpage-redirect-after.txt`).
+- `build/check_fanpage_redirect_native.py`: Chromium thật/HTTP loopback chuyển `/page` → `/post/create`,
+  khung có preview Page QA; inspector giữ đúng work tab và trả ready/create.
+  Đổi expected actor sang Other Page bị từ chối actor, không bỏ kiểm tra danh tính.
+  `logs/fanpage-redirect-native.json` ok=true, no_upload_text_or_post=true, exit 0.
+- `build/check_fanpage_preflight_review.py`: chạy mã provider thật, kiểm tra không có lịch đang chạy/chờ trước
+  khi dùng browser riêng. Prepare + destination_ready + publish preflight của Làm Tool (29,61 giây), Phim
+  (27,08), Decor Trang Trí Sự Kiện (24,50), Phim ngắn hay (26,34) đều đạt.
+  Callback dừng ngay trước chọn tệp, runner từ chối mọi model exec `--message-file`; không Post/type/upload.
+  `logs/fanpage-preflight-review.json` ok=true/no_upload_or_post=true/no_model_exec=true,
+  queue_accounts_sessions_unchanged=true; SHA ba tệp trước/sau khớp, process exit 0.
+  Chỉ là chuẩn bị trước upload/submit, không phải bằng chứng đăng E2E mới; lịch lỗi cũ giữ nguyên.
+- Cập nhật chú thích hàng đợi VI/EN và `56-publishing-workflow.md` cho đúng yêu cầu ngày 12/12
+  (Fanpage 100% có thể không có link; nơi lỗi không giữ lượt batch), không thay đổi chính sách thành công/hàng đợi.
+- `.venv/Scripts/python.exe -X utf8 -m pytest code/tests UngdungQuanLyKey/tests -q --tb=short -o faulthandler_timeout=60 --junitxml=logs/fanpage-review-regression.xml`:
+  **1054 passed in 204.48s**, process exit 0 (`logs/fanpage-review-regression.txt/xml`).
+- `.venv/Scripts/python.exe -m ruff check code` và `-m ruff format --check code`: đạt, 218 file đúng định dạng.
+- `.venv/Scripts/python.exe -X utf8 -m video_ai_studio --smoke-test --smoke-report logs/fanpage-review-source-smoke.json`:
+  ok=true, runtime/preferences QA riêng, social UI/VI-EN đạt, không gọi đăng mạng,
+  diagnostic_cleanup_complete=true, process exit 0. Chưa build EXE hoặc đẩy thay đổi lượt này lên GitHub.
+
 ## Native Facebook/Reel, WhatsApp và permalink — 2026-12-08, chưa build
 
 - Lượt `685657c3bd5a4c1ea054eba4f9c02d0b`: diagnostic invalid_result/final_json, task uncertain/50%,

@@ -103,6 +103,7 @@ class AudioOptions:
     music_volume: float = 0.18
     music_loop: bool = True
     speakers: tuple[SpeakerVoice, ...] = ()
+    voice_id: str = ""
 
     def for_speaker(self, speaker: str):
         from dataclasses import replace
@@ -118,6 +119,7 @@ class AudioOptions:
             rate=profile.rate,
             pitch=profile.pitch,
             pause_ms=profile.pause_ms,
+            voice_id=self.voice_id if profile.gender == self.gender else "",
             speakers=(),
         )
 
@@ -132,7 +134,10 @@ class AudioOptions:
 
     def validate(self) -> None:
         if (
-            self.engine not in {"edge", "windows"}
+            self.engine not in {"edge", "windows", "piper", "vieneu"}
+            or not isinstance(self.voice_id, str)
+            or len(self.voice_id) > 200
+            or any(ord(char) < 32 for char in self.voice_id)
             or self.gender not in {"female", "male"}
             or type(self.mute_original) is not bool
             or type(self.generate_voice) is not bool

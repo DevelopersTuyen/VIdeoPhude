@@ -1,4 +1,15 @@
-# Video.O.T — Windows MVP 0.5.10
+# Video.O.T — Windows 0.5.12
+
+**0.5.12 đã build (14/12/2026):** thư viện giọng đọc, 25 giọng Việt VieNeu có Adam bựa,
+lọc vùng/nam nữ, nghe thử và tải offline; Piper/Edge/Windows và các sửa lỗi đăng Fanpage.
+1082 kiểm thử đạt; EXE, ZIP giải nén mới và cổng bản quyền đã kiểm tra trên Windows.
+
+Gói local gửi khách: `dist/Video.O.T-0.5.12-Windows-x64-20261214-210659.zip`. Giải nén toàn bộ, mở `Video.O.T.exe`, giữ `_internal` bên cạnh.
+Repo lưu mã nguồn/tài liệu; model, dữ liệu riêng và binary build không commit vào Git.
+Hướng dẫn [thư viện giọng](wiki/57-voice-library.md), [25 giọng VieNeu](wiki/58-vieneu-voices.md),
+[bản Windows và giới hạn kiểm chứng](wiki/14-windows-release.md).
+
+## Lịch sử 0.5.10
 
 **0.5.10 đã build:** Telegram trả thêm tiêu đề/hashtag sau video, có nút Sao chép và gửi lại riêng phần chữ.
 AI local dựa trên phụ đề/bài đã lưu, có cache và fallback metadata; giữ Key và dữ liệu portable.

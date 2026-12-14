@@ -11,6 +11,9 @@ Package Python 3.12 dùng bố cục `src`, được cài editable bởi `setup.
 | `ui/preview.py`, `dialogs.py` | Player/caption, settings và history |
 | `ui/ai_settings.py` | Hướng dẫn AI VI/EN, quản lý/tải model nền và hủy an toàn |
 | `ui/audio_dialog.py` | Mute/volume, giọng nam/nữ, nhịp đọc, consent và nghe thử nền |
+| `ui/voice_library_dialog.py`, `providers/voice_library.py` | Thư viện giọng có tên; lọc vùng/nam nữ, catalogue Edge, tải/nghe/chọn và giữ lựa chọn theo tác vụ |
+| `providers/vieneu_speech.py`, `assets/vieneu-runtime.json`, `assets/vieneu-worker.py` | VieNeu 3.8.7/25 preset Việt, một bộ CPU tải riêng, worker giữ model; không cài SDK vào venv chính, không cần CUDA |
+| `providers/piper_speech.py` | Piper CPU standalone, model/runtime ghim SHA, tải/staging/repair và tiếng Việt/Anh offline |
 | `ui/subtitle_appearance.py` | Kích thước/màu/độ đậm nền, màu/cỡ chữ, xem bố cục với frame đọc trong worker |
 | `ui/license_dialog.py` | Kích hoạt, kiểm tra và hủy kích hoạt Key trong worker nền, VI/EN |
 | `ui/support_dialog.py` | QR Zalo dùng chung cho Hỗ trợ/Đăng ký; local, không cần Key/Internet |

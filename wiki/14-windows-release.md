@@ -1,6 +1,31 @@
 # Bản Windows portable
 
-## Bản product mới nhất — 0.5.11 (2026-12-05)
+## Bản sản phẩm 0.5.12 — 2026-12-14
+
+Đã build và kiểm tra **Video.O.T 0.5.12**, build `release-0.5.12-20261214-210145`.
+Gồm thư viện giọng có tên, VieNeu SDK 3.8.7/25 giọng Việt (có Adam bựa), Piper offline,
+quản lý/tải/nghe/lọc vùng miền và các sửa lỗi Fanpage từ nguồn local trước.
+
+- Gói gửi khách: `dist/Video.O.T-0.5.12-Windows-x64-20261214-210659.zip` — **322,711,360 byte**, 548 file.
+- Bản local: `dist/VideoAIStudio/Video.O.T.exe`; alias `VideoAIStudio.exe` cùng nội dung.
+- Candidate kiểm tra: `dist\release-20261214-210221-2ac660\VideoAIStudio`.
+- ZIP SHA-256: `316c806d5ada2b1e9791fde4c0c1ec5678de7e6f3c981c8819f4c2f2bbdf70cf`.
+- EXE SHA-256: `da7d06b32ca1af946aed2094f31faca73fb11d269a62bf5175c87112c1462423`.
+- **1082 test đạt**, Ruff/format 225 file, pip check; 136 module trong EXE khớp source.
+- Candidate, ZIP giải nén mới và portable local đều qua diagnostics có giọng Windows/Whisper base CPU,
+  UI Việt/Anh, thư viện 25 giọng, artwork/decoder/FFmpeg, cổng offline và startup yêu cầu Key bằng hồ sơ sạch.
+- Không kèm Key/Token/profile/config riêng hoặc trọng số VieNeu/Piper/Whisper/Ollama. Model OCR PP-OCR có sẵn.
+  VieNeu tải chung ~617 MiB trong thư viện sau khi cài. Thông tin bản build: `dist/LATEST_PRODUCT.json`.
+- Cấu hình/nháp/model/output hiện có giữ nguyên; 4857 file riêng không đổi khi build.
+  Portable giữ 6 file dữ liệu ngoài phần chương trình; bản chương trình cũ ở `dist\rollback-before-0.5.12-20261214-210920`.
+
+Giải nén **toàn bộ** ZIP rồi mở `Video.O.T.exe`, giữ `_internal` bên cạnh.
+Mã provider VieNeu lấy từ PYZ + helper trong bundle đã tạo WAV Adam bựa offline dưới ngữ cảnh DLL Windows
+giống frozen; đây là kiểm tra thành phần, không phải thao tác xuất VieNeu toàn luồng trong EXE đã kích hoạt.
+25 giọng/model thật đã kiểm trên nguồn trước. Chưa kiểm trên máy khách sạch độc lập, chưa xác minh GPU VieNeu
+hoặc đăng thật YouTube/TikTok trong lần đóng gói này. Không khẳng định mọi tài khoản/nền tảng luôn đăng được.
+
+## Lịch sử 0.5.11 (2026-12-05)
 
 Đã đóng gói bản thương mại **0.5.11**, build `rebuild-0.5.11-20261205-235951`.
 Gồm Edit video/timeline, tạo video từ ảnh và mẫu bình luận đọc, nền phụ đề tự co giãn bằng OCR local,

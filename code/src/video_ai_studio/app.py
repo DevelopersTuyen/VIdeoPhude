@@ -103,6 +103,9 @@ def main() -> int:
         ask_on_close=not options.smoke_test,
     )
     window.show()
+    from video_ai_studio.providers.vieneu_speech import close_vieneu_workers
+
+    app.aboutToQuit.connect(close_vieneu_workers)
     result = {
         "ok": True,
         "smoke_runtime_isolated": options.smoke_test,
@@ -545,6 +548,36 @@ def main() -> int:
                 )
                 assert caption_controls.width_control.value() == 100
                 assert music_controls.music_volume.value() == 18
+                from video_ai_studio.providers.vieneu_speech import WORKER_PATH
+                from video_ai_studio.providers.voice_library import VIENEU_MANIFEST
+                from video_ai_studio.ui.voice_library_dialog import VoiceLibraryDialog
+
+                voices = VoiceLibraryDialog(
+                    root, text, window._pipeline.speech, window, authorize=lambda: None
+                )
+                voices.engine.setCurrentIndex(voices.engine.findData("vieneu"))
+                assert voices.table.rowCount() == 25
+                assert voices._selected().name == "Adam bựa"
+                assert not voices.download.isEnabled() and not voices.choose.isEnabled()
+                selected_voice = voices._selected().id
+                voices.text = lambda key, **params: translate("en", key).format(**params)
+                voices.retranslate()
+                assert voices.windowTitle() == "Voice library"
+                assert voices._selected().id == selected_voice
+                voices.region.setCurrentIndex(voices.region.findData("central"))
+                assert voices.table.rowCount() == 2
+                assert len(VIENEU_MANIFEST["voices"]) == 25 and WORKER_PATH.is_file()
+                compile(WORKER_PATH.read_text(encoding="utf8"), str(WORKER_PATH), "exec")
+                voices.reject()
+                voices.deleteLater()
+                result.update(
+                    voice_library_ui=True,
+                    voice_library_vi_en=True,
+                    voice_library_offline_gate=True,
+                    vieneu_presets=25,
+                    vieneu_worker_bundled=True,
+                    voice_library_region_filter=True,
+                )
                 from PySide6.QtCore import QPointF, Qt
                 from PySide6.QtGui import QMouseEvent
 

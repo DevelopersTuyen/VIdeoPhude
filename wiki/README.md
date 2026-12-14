@@ -62,6 +62,8 @@ Tạo ngày 2026-11-30. Các mô tả kiến trúc bên dưới là thiết kế
 | [54 — Đăng bài bằng OpenClaw](54-openclaw-publishing.md) | Trình duyệt riêng, model do khách cấu hình, nơi đăng/lịch/kết quả, đối chiếu và tránh đăng trùng |
 | [55 — Đăng nhiều nơi và Telegram](55-multi-platform-telegram.md) | Fanpage/Shorts/TikTok, nhiều Page, menu chọn video/đích, xác nhận bền vững và link từng nơi |
 | [56 — Luồng từng nơi đăng](56-publishing-workflow.md) | Tám bước, thời gian/lỗi thật, theo dõi dòng đang chạy và thứ tự batch trước khi chuyển nơi |
+| [57 — Thư viện giọng đọc](57-voice-library.md) | Giọng có tên, nghe thử, catalogue Edge, giọng Windows và tải Piper offline CPU |
+| [58 — VieNeu 25 giọng Việt](58-vieneu-voices.md) | Tải một bộ chung, chọn nam/nữ/vùng miền, gồm Adam bựa; offline CPU và bộ chạy riêng |
 | [README gốc](reference-original-readme.md) | Bản lưu tài liệu trước khi tạo khung code |
 
 Luồng đọc khi bắt đầu phiên: `../AGENTS.md` → `10-status.md` → `08-roadmap.md`

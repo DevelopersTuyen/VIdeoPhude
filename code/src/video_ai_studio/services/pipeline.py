@@ -61,7 +61,7 @@ class Pipeline:
         self.downloader = downloader if downloader is not None else YtDlpDownloader()
         self.transcriber = transcriber if transcriber is not None else WhisperTranscriber()
         self.translator = translator if translator is not None else OllamaTranslator()
-        self.speech = speech if speech is not None else SpeechSynthesizer()
+        self.speech = speech if speech is not None else SpeechSynthesizer(root)
         self.authorize = authorize or default_manager().require_access
         self.last_job_dir: Path | None = None
 

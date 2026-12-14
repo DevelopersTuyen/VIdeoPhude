@@ -1524,6 +1524,10 @@ class MainWindow(QMainWindow):
                 gender=self.text(f"voice.{options.gender}"),
                 engine=self.text(f"voice.engine.{options.engine}"),
             )
+            if options.voice_id:
+                from video_ai_studio.providers.voice_library import voice_display_name
+
+                narration += " · " + voice_display_name(options.voice_id)
         summary = self.text("voice.summary", original=original, narration=narration)
         if options.music_path:
             summary += "\n" + self.text(
