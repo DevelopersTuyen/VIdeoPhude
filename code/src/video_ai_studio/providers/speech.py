@@ -13,6 +13,7 @@ from threading import Event, Lock
 from time import monotonic
 from xml.sax.saxutils import escape
 
+import av
 import numpy as np
 
 from video_ai_studio.domain.workflow import (
@@ -123,6 +124,22 @@ def write_pcm(path: Path, samples: np.ndarray) -> None:
         audio.setsampwidth(2)
         audio.setframerate(SAMPLE_RATE)
         audio.writeframes(np.asarray(samples, dtype="<i2").tobytes())
+
+
+def _decode_pcm(path: Path, cancel: Event) -> np.ndarray:
+    """Decode/resample unchanged speech locally without spawning FFmpeg per cue."""
+    chunks = []
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+    check_cancel(cancel)
+    with av.open(str(path), options={"protocol_whitelist": "file,pipe,crypto"}) as media:
+        for frame in media.decode(audio=0):
+            check_cancel(cancel)
+            chunks.extend(converted.to_ndarray().ravel() for converted in resampler.resample(frame))
+        for converted in resampler.resample(None):
+            check_cancel(cancel)
+            chunks.append(converted.to_ndarray().ravel())
+    check_cancel(cancel)
+    return np.concatenate(chunks) if chunks else np.empty(0, dtype=np.int16)
 
 
 class SpeechSynthesizer:
@@ -339,44 +356,47 @@ class SpeechSynthesizer:
                         )
                     pcm = folder / f"pcm-{index}.wav"
                     speed = 1 + options.rate / 100
-                    pitch_factor = 1 + options.pitch / 100
-                    tempo = speed / pitch_factor
-                    filters = [
-                        f"aresample={SAMPLE_RATE}",
-                        f"asetrate={round(SAMPLE_RATE * pitch_factor)}",
-                        f"aresample={SAMPLE_RATE}",
-                    ]
-                    while tempo < 0.5:
-                        filters.append("atempo=0.5")
-                        tempo /= 0.5
-                    while tempo > 2:
-                        filters.append("atempo=2")
-                        tempo /= 2
-                    filters.append(f"atempo={tempo:.8f}")
-                    _run_export(
-                        [
-                            ffmpeg_executable(),
-                            "-nostdin",
-                            "-hide_banner",
-                            "-loglevel",
-                            "error",
-                            "-y",
-                            "-i",
-                            str(raw),
-                            "-af",
-                            ",".join(filters),
-                            "-ac",
-                            "1",
-                            "-ar",
-                            str(SAMPLE_RATE),
-                            "-c:a",
-                            "pcm_s16le",
-                            str(pcm),
-                        ],
-                        pcm,
-                        cancel,
-                    )
-                    samples = read_pcm(pcm)
+                    if options.rate or options.pitch:
+                        pitch_factor = 1 + options.pitch / 100
+                        tempo = speed / pitch_factor
+                        filters = [
+                            f"aresample={SAMPLE_RATE}",
+                            f"asetrate={round(SAMPLE_RATE * pitch_factor)}",
+                            f"aresample={SAMPLE_RATE}",
+                        ]
+                        while tempo < 0.5:
+                            filters.append("atempo=0.5")
+                            tempo /= 0.5
+                        while tempo > 2:
+                            filters.append("atempo=2")
+                            tempo /= 2
+                        filters.append(f"atempo={tempo:.8f}")
+                        _run_export(
+                            [
+                                ffmpeg_executable(),
+                                "-nostdin",
+                                "-hide_banner",
+                                "-loglevel",
+                                "error",
+                                "-y",
+                                "-i",
+                                str(raw),
+                                "-af",
+                                ",".join(filters),
+                                "-ac",
+                                "1",
+                                "-ar",
+                                str(SAMPLE_RATE),
+                                "-c:a",
+                                "pcm_s16le",
+                                str(pcm),
+                            ],
+                            pcm,
+                            cancel,
+                        )
+                        samples = read_pcm(pcm)
+                    else:
+                        samples = _decode_pcm(raw, cancel)
                     if not len(samples):
                         raise WorkflowError("voice.empty")
                     if options.engine == "edge" and options.pause_ms and len(boundaries) > 1:

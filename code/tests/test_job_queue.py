@@ -58,10 +58,11 @@ def test_shutdown_cancels_queued_and_running_reexports_without_changing_saved_re
             wait_for(app, started.is_set)
         manager.shutdown()
         wait_for(app, lambda: not manager.any_threads())
-        assert manager.entry(job_id).status == "cancelled"
+        assert manager.entry(job_id).status == "paused"
         assert received_cancel.is_set() == bool(max_active)
         assert (result.output_dir / "job.json").read_bytes() == before
-        assert manager.store.load() == []
+        assert manager.store.load() == [result.output_dir]
+        assert (result.output_dir / "pending-edit.json").is_file()
     finally:
         manager.cancel_all()
         wait_for(app, lambda: not manager.any_threads())
@@ -251,6 +252,7 @@ def test_dragged_order_decides_which_queued_job_starts_next(app, tmp_path):
     assert manager.position(b) == 1 and manager.position(c) == 2
     dialog = TasksDialog(manager, text)
     try:
+        dialog.sort_selector.setCurrentIndex(dialog.sort_selector.findData("priority"))
         # Simulate the drop: move "c" above "b" in the list widget.
         item = dialog.list.takeItem(2)
         dialog.list.insertItem(1, item)
@@ -332,9 +334,11 @@ def test_add_another_video_while_the_first_keeps_running(app, window):
     first = start_video(app, window, "first")
     wait_for(app, lambda: window.transcriber.started == [first])
     assert window._busy and not window.add_another_button.isHidden()
-    assert window.history_button.isEnabled() and not window.settings_button.isEnabled()
-    window.add_another_button.click()
+    assert window.history_button.isEnabled() and window.settings_button.isEnabled()
+    assert window.new_task_button.isEnabled()
+    window.new_task_button.click()
     assert not window._busy and window.pages.currentWidget() is window.input_page
+    assert window._jobs.entry(first).active and not window._jobs.entry(first).stop_requested
     second = start_video(app, window, "second")
     assert second != first and window._jobs.active_count() == 2
     assert window.tasks_button.text() == text("queue.button", count=2)
@@ -414,7 +418,9 @@ def test_tasks_dialog_lists_jobs_and_retranslates_in_place(app, window):
     window._open_tasks()
     dialog = window._tasks_dialog
     assert dialog.isVisible() and dialog.list.count() == 1
-    assert dialog.list.item(0).text().startswith("1. Test video\n")
+    task_name = window._jobs.entry(first).title
+    assert task_name.startswith("Video • ") and "00:03 • Test video" in task_name
+    assert dialog.list.item(0).text().startswith(f"1. {task_name}\n")
     assert text("step.transcribe") in dialog.list.item(0).text()
     assert text("queue.status.running") in dialog.list.item(0).text()
     dialog.list.setCurrentRow(0)
@@ -424,6 +430,7 @@ def test_tasks_dialog_lists_jobs_and_retranslates_in_place(app, window):
     assert dialog.pause_button is pause_button
     assert pause_button.text() == translate("en", "queue.pause")
     assert translate("en", "queue.status.running") in dialog.list.item(0).text()
+    assert dialog.list.item(0).text().startswith(f"1. {task_name}\n")
     dialog.pause_button.click()
     wait_for(app, lambda: window._jobs.entry(first).status == "paused")
     wait_for(app, lambda: not window._jobs.any_threads())

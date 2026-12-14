@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import httpx
 import pytest
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QLineEdit
 from test_licensing import DEVICE, KEY, Server, plain_cipher
 from test_pipeline import StubDownloader, StubTranscriber, StubTranslator
@@ -35,6 +35,29 @@ from video_ai_studio.ui.main_window import MainWindow
 
 def text(key, **params):
     return translate("vi", key).format(**params)
+
+
+def test_closed_window_cannot_start_an_offline_cache_worker(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(
+        settings=QSettings(str(tmp_path / "ui.ini"), QSettings.Format.IniFormat),
+        pipeline=Pipeline(tmp_path, StubDownloader(), StubTranscriber(), StubTranslator()),
+    )
+    window.show()
+    app.processEvents()
+    try:
+        window.close()
+        wait_for(app, lambda: not window._tasks)
+        assert window._closing
+        monkeypatch.setattr(
+            window, "_launch", lambda *args: pytest.fail("No new worker after close")
+        )
+        network_policy().set_mode("offline")
+        window._network_changed()
+        assert not window._tasks
+    finally:
+        window.deleteLater()
+        app.processEvents()
 
 
 def granted(tmp_path):
@@ -235,9 +258,22 @@ def test_main_window_offline_controls_and_online_license_recheck(tmp_path, monke
     window._refresh_controls()
     assert window.start_button.isEnabled()
     server.status = result
+    entered, release = Event(), Event()
+    request = server.request
+
+    def pending_request(*args):
+        entered.set()
+        assert release.wait(15), "Test did not release the license response"
+        return request(*args)
+
+    monkeypatch.setattr(server, "request", pending_request)
     network_policy().set_mode("online")
-    window._network_changed()
-    assert not window.source_input.isEnabled()
+    try:
+        window._network_changed()
+        wait_for(app, entered.is_set)
+        assert not window.source_input.isEnabled()
+    finally:
+        release.set()
     wait_for(app, lambda: window._license_worker is None)
     assert server.calls[-1]["action"] == "validate"
     assert window.source_input.isEnabled() == (result == "active")

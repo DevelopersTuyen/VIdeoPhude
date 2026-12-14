@@ -53,6 +53,7 @@ class CatalogModelsBox(QGroupBox):
         self.info_box: QMessageBox | None = None
         layout = QVBoxLayout(self)
         note = QLabel(text("ai.upcoming_note"))
+        self.note = note
         note.setWordWrap(True)
         layout.addWidget(note)
         grid = QGridLayout()
@@ -86,6 +87,26 @@ class CatalogModelsBox(QGroupBox):
                 grid.addWidget(button, row, column)
             self.set_state(item.key, None)
         layout.addLayout(grid)
+
+    def retranslate(self):
+        self.setTitle(self.text("ai.upcoming_title"))
+        self.note.setText(self.text("ai.upcoming_note"))
+        for key, ready in self.states.items():
+            self.set_state(key, ready)
+            item = catalog_model(key)
+            self.info_buttons[key].setToolTip(self.text(f"ai.catalog.{key}"))
+            self.info_buttons[key].setAccessibleName(
+                self.text("ai.catalog_info_title", model=item.name)
+            )
+        for action, button in self.actions.items():
+            kind, key = action.split(":", 1)
+            button.setText(
+                self.text("ai.catalog_pull" if kind == "catalog_pull" else "ai.catalog_check")
+            )
+            if kind == "catalog_pull":
+                button.setToolTip(
+                    self.text("ai.catalog_size", size=gigabytes(catalog_model(key).size))
+                )
 
     def set_state(self, key: str, ready: bool | None) -> None:
         self.states[key] = ready

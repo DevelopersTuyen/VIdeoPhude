@@ -7,6 +7,18 @@ from video_ai_studio.domain.workflow import Progress, VideoInfo, WorkflowError, 
 from video_ai_studio.providers.contracts import Report
 
 
+def media_duration(path: Path) -> float:
+    import av
+
+    with av.open(str(path)) as media:
+        if media.duration:
+            return media.duration / av.time_base
+        stream = media.streams.video[0]
+        if stream.duration and stream.time_base:
+            return float(stream.duration * stream.time_base)
+    raise WorkflowError("voice.duration")
+
+
 def probe_local_video(source: str, cancel: Event) -> VideoInfo:
     check_cancel(cancel)
     path = Path(source).expanduser().resolve()

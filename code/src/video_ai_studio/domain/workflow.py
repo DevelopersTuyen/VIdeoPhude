@@ -1,6 +1,7 @@
 """Data shared by the workflow, without UI or provider dependencies."""
 
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +57,35 @@ class VideoInfo:
     site: str = ""
     local_path: str | None = None
     has_audio: bool | None = None
+    media_kind: str = "video"
+    image_count: int = 0
+
+
+@dataclass(frozen=True)
+class SpeakerVoice:
+    id: str
+    name: str
+    gender: str = "female"
+    rate: int = 0
+    pitch: int = 0
+    pause_ms: int = 120
+
+    def validate(self) -> None:
+        if (
+            not isinstance(self.id, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", self.id)
+            or not isinstance(self.name, str)
+            or not self.name.strip()
+            or len(self.name) > 80
+            or self.gender not in {"male", "female"}
+            or type(self.rate) is not int
+            or not -50 <= self.rate <= 50
+            or type(self.pitch) is not int
+            or not -20 <= self.pitch <= 20
+            or type(self.pause_ms) is not int
+            or not 0 <= self.pause_ms <= 1000
+        ):
+            raise WorkflowError("error.options")
 
 
 @dataclass(frozen=True)
@@ -69,10 +99,36 @@ class AudioOptions:
     pitch: int = 0
     pause_ms: int = 120
     allow_online: bool = False
+    music_path: str = ""
+    music_volume: float = 0.18
+    music_loop: bool = True
+    speakers: tuple[SpeakerVoice, ...] = ()
+
+    def for_speaker(self, speaker: str):
+        from dataclasses import replace
+
+        if not speaker:
+            return self
+        profile = next((item for item in self.speakers if item.id == speaker), None)
+        if profile is None:
+            raise WorkflowError("speakers.unknown")
+        return replace(
+            self,
+            gender=profile.gender,
+            rate=profile.rate,
+            pitch=profile.pitch,
+            pause_ms=profile.pause_ms,
+            speakers=(),
+        )
 
     @property
     def changed(self) -> bool:
-        return self.mute_original or self.original_volume != 1 or self.generate_voice
+        return (
+            self.mute_original
+            or self.original_volume != 1
+            or self.generate_voice
+            or bool(self.music_path)
+        )
 
     def validate(self) -> None:
         if (
@@ -90,10 +146,139 @@ class AudioOptions:
             or not -20 <= self.pitch <= 20
             or type(self.pause_ms) is not int
             or not 0 <= self.pause_ms <= 1000
+            or not isinstance(self.music_path, str)
+            or "\x00" in self.music_path
+            or type(self.music_loop) is not bool
+            or type(self.music_volume) not in {float, int}
+            or not math.isfinite(self.music_volume)
+            or not 0 <= self.music_volume <= 1
         ):
             raise WorkflowError("error.options")
         if self.generate_voice and self.engine == "edge" and not self.allow_online:
             raise WorkflowError("voice.consent_required")
+        if not isinstance(self.speakers, tuple) or len(self.speakers) > 32:
+            raise WorkflowError("error.options")
+        for profile in self.speakers:
+            if not isinstance(profile, SpeakerVoice):
+                raise WorkflowError("error.options")
+            profile.validate()
+        if len({item.id for item in self.speakers}) != len(self.speakers):
+            raise WorkflowError("error.options")
+
+
+def audio_options(data: dict) -> AudioOptions:
+    values = dict(data)
+    values["speakers"] = tuple(SpeakerVoice(**item) for item in values.get("speakers", ()))
+    return AudioOptions(**values)
+
+
+@dataclass(frozen=True)
+class ClipOptions:
+    start: float = 0.0
+    end: float | None = None
+    aspect: str = "original"
+    framing: str = "fit"
+    position_x: int = 50
+    position_y: int = 50
+    size: int = 720
+
+    @property
+    def changed(self) -> bool:
+        return self.start > 0 or self.end is not None or self.aspect != "original"
+
+    def validate(self) -> None:
+        if (
+            type(self.start) not in {int, float}
+            or not math.isfinite(self.start)
+            or self.start < 0
+            or (
+                self.end is not None
+                and (
+                    type(self.end) not in {int, float}
+                    or not math.isfinite(self.end)
+                    or self.end <= self.start + 0.05
+                )
+            )
+            or self.aspect not in {"original", "9:16", "1:1", "16:9"}
+            or self.framing not in {"fit", "crop"}
+            or type(self.size) is not int
+            or self.size not in {480, 720, 1080}
+            or any(
+                type(value) is not int or not 0 <= value <= 100
+                for value in (self.position_x, self.position_y)
+            )
+        ):
+            raise WorkflowError("clip.invalid")
+
+
+@dataclass(frozen=True)
+class SubtitleAppearance:
+    width_percent: int = 100
+    height_percent: int = 0  # Auto; otherwise a minimum height relative to the source picture.
+    background_color: str = "#000000"
+    background_opacity: int = 75
+    text_color: str = "#FFFFFF"
+    font_scale: int = 100
+    vertical_position_percent: int = 100  # Overlay: 0 top, 100 bottom within available space.
+    auto_cover: bool = False
+    cover_search_height_percent: int = 35
+    cover_padding_percent: int = 1
+
+    def validate(self) -> None:
+        if type(self.auto_cover) is not bool:
+            raise WorkflowError("error.options")
+        for value, minimum, maximum in (
+            (self.width_percent, 10, 100),
+            (self.height_percent, 0, 60),
+            (self.background_opacity, 0, 100),
+            (self.font_scale, 50, 200),
+            (self.vertical_position_percent, 0, 100),
+            (self.cover_search_height_percent, 10, 100),
+            (self.cover_padding_percent, 0, 10),
+        ):
+            if type(value) is not int or not minimum <= value <= maximum:
+                raise WorkflowError("error.options")
+        for color in (self.background_color, self.text_color):
+            if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                raise WorkflowError("error.options")
+
+
+@dataclass(frozen=True)
+class VideoOverlay:
+    enabled: bool = False
+    text: str = ""
+    left_percent: int = 25
+    top_percent: int = 91
+    width_percent: int = 50
+    height_percent: int = 8
+    background_color: str = "#FFFFFF"
+    background_opacity: int = 100
+    text_color: str = "#111111"
+    font_scale: int = 100
+
+    def validate(self):
+        if type(self.enabled) is not bool or not isinstance(self.text, str) or len(self.text) > 500:
+            raise WorkflowError("cover.invalid")
+        if any(ord(char) < 32 and char != "\n" for char in self.text):
+            raise WorkflowError("cover.invalid")
+        for value, minimum, maximum in (
+            (self.left_percent, 0, 99),
+            (self.top_percent, 0, 99),
+            (self.width_percent, 1, 100),
+            (self.height_percent, 1, 100),
+            (self.background_opacity, 0, 100),
+            (self.font_scale, 50, 200),
+        ):
+            if type(value) is not int or not minimum <= value <= maximum:
+                raise WorkflowError("cover.invalid")
+        if (
+            self.left_percent + self.width_percent > 100
+            or self.top_percent + self.height_percent > 100
+        ):
+            raise WorkflowError("cover.invalid")
+        for color in (self.background_color, self.text_color):
+            if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                raise WorkflowError("cover.invalid")
 
 
 @dataclass(frozen=True)
@@ -106,6 +291,9 @@ class Options:
     ollama_model: str = ""
     subtitle_style: str = "burn"
     audio: AudioOptions = field(default_factory=AudioOptions)
+    appearance: SubtitleAppearance = field(default_factory=SubtitleAppearance)
+    clip: ClipOptions = field(default_factory=ClipOptions)
+    overlay: VideoOverlay = field(default_factory=VideoOverlay)
 
     def validate(self) -> None:
         if self.mode not in {"download", "transcribe", "translate"}:
@@ -121,6 +309,15 @@ class Options:
         if not isinstance(self.audio, AudioOptions):
             raise WorkflowError("error.options")
         self.audio.validate()
+        if not isinstance(self.appearance, SubtitleAppearance):
+            raise WorkflowError("error.options")
+        self.appearance.validate()
+        if not isinstance(self.clip, ClipOptions):
+            raise WorkflowError("clip.invalid")
+        self.clip.validate()
+        if not isinstance(self.overlay, VideoOverlay):
+            raise WorkflowError("cover.invalid")
+        self.overlay.validate()
 
 
 @dataclass(frozen=True)
@@ -130,6 +327,7 @@ class Segment:
     end: float
     source_text: str
     text: str
+    speaker: str = ""
 
     def validate(self, row: int) -> None:
         if (
@@ -139,6 +337,8 @@ class Segment:
             or self.end <= self.start
             or round(self.end * 1000) <= round(self.start * 1000)
             or not self.text.strip()
+            or not isinstance(self.speaker, str)
+            or (self.speaker and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", self.speaker))
         ):
             raise WorkflowError("error.segment", row=row)
 
@@ -150,6 +350,7 @@ class Progress:
     percent: int | None = None
     message: str = ""
     params: dict[str, object] = field(default_factory=dict)
+    waiting: bool = False
 
 
 @dataclass
@@ -168,3 +369,4 @@ class JobResult:
     timings: dict[str, float] = field(default_factory=dict)
     status: str = "running"
     narration_path: Path | None = None
+    task_name: str = ""

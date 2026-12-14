@@ -78,14 +78,15 @@ def test_main_window_shows_artwork_and_keeps_popups_solid(app, tmp_path):
         # Artwork, not the flat fallback colour, sits behind the status bar corner.
         corner = image.pixelColor(image.width() - 5, image.height() - 5)
         assert corner.name() != QColor(FALLBACK).name()
-        sheet = window.styleSheet()
-        for rule in (
-            "QWidget { background: transparent;",
-            "QDialog, QMessageBox, QMenu { background: #0b111b; }",
-            "QToolTip { background: #172536;",
-            "QComboBox QAbstractItemView { background: #172536;",
-        ):
-            assert rule in sheet
+        from PySide6.QtWidgets import QDialog, QLabel, QVBoxLayout
+
+        dialog = QDialog(window)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Readable popup", dialog))
+        dialog.resize(300, 150)
+        popup = dialog.grab().toImage()
+        assert popup.pixelColor(3, 3).name() == "#0b111b"
+        dialog.deleteLater()
     finally:
         window.close()
         wait_for(app, lambda: not window._tasks)

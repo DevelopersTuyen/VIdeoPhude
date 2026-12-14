@@ -15,12 +15,13 @@ try {
     $env:VOT_LICENSE_CONFIG = (Resolve-Path -LiteralPath $LicenseConfig).Path
     & $projectPython -X utf8 -m pip install --disable-pip-version-check --progress-bar off -c './code/requirements-windows.lock.txt' -e './code[build,processing]'
     if ($LASTEXITCODE -ne 0) { throw 'Build dependency installation failed.' }
+    $buildLabel = 'release-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+    $buildWorkspace = Join-Path (Join-Path $PSScriptRoot 'build') $buildLabel
     $distributionParent = Join-Path $PSScriptRoot 'dist'
     if (Test-Path -LiteralPath (Join-Path $distributionParent 'VideoAIStudio')) {
-        $buildLabel = 'release-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
         $distributionParent = Join-Path $distributionParent $buildLabel
     }
-    & $projectPython -X utf8 -m PyInstaller --noconfirm --distpath $distributionParent --workpath (Join-Path $PSScriptRoot 'build') code\VideoAIStudio.spec
+    & $projectPython -X utf8 -m PyInstaller --noconfirm --distpath $distributionParent --workpath $buildWorkspace code\VideoAIStudio.spec
     if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
     $portableFolder = Join-Path $distributionParent 'VideoAIStudio'
     & $projectPython -X utf8 code\scripts\release_files.py $portableFolder

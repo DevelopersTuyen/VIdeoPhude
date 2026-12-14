@@ -3,6 +3,35 @@
 Google Sheets là nguồn quản lý; Apps Script đọc từng lần xác thực và trả giấy phép offline có chữ ký RSA.
 Không chia sẻ công khai bảng tính, không đưa khóa ký riêng vào ứng dụng khách hàng.
 
+## Key dùng thử chung nhiều máy — API quản trị v4
+
+Giữ chín cột A–I. Dùng ứng dụng quản lý 1.2.0 để tạo Key mới, tích **Key dùng thử chung**, chọn đủ ngày
+bắt đầu/kết thúc rồi Gen/Lưu. Cột E được ghi `Dùng thử chung · N ngày`; cũng nhận nhãn nhập tay chính xác
+`Dùng thử chung` hoặc `Shared trial`. Không dùng nhãn này cho Key trả phí một thiết bị.
+
+Key thử không giới hạn số máy ở cấp chính sách bản quyền; mọi máy dùng cùng mốc C/D. Server ký token
+riêng theo thiết bị, nonce và proof; hạn offline = min(khoảng offline được cấu hình, ngày kết thúc Key).
+Hết hạn vẫn chặn khi offline, không gia hạn bằng cách cài lại. Khóa/thu hồi có hiệu lực ở lần xác thực online
+tiếp theo; offline chưa thể nhận lệnh từ Google. Không cần đổi khóa RSA, product ID hoặc cập nhật Video.O.T 0.5.2.
+
+Tab ẩn `_TrialBindings` được tạo tự động khi dùng Key thử, lưu từng cặp Key/thiết bị dưới ScriptLock.
+`_LicenseBindings` vẫn giữ Key một máy và mốc lease để ngăn đổi nhãn thủ công thành Key trả phí
+khi còn giấy phép dùng thử offline chưa hết. Không xóa các tab này. Cột G không gán một máy cho Key thử.
+Hủy kích hoạt chỉ tác động máy đang yêu cầu; không hủy các máy khác cùng Key.
+
+Client không thể tự bật chế độ dùng thử bằng payload hoặc prefix Key: chế độ chỉ đọc từ cột E của
+bảng do chủ sở hữu quản lý. API quản trị v4 thêm `shared_trial` boolean, giữ tương thích thao tác thông thường
+của client quản trị cũ; sửa ngày từ app cũ không làm mất loại Key. Loại của Key đã cấp không được đổi qua API.
+
+Sau khi cập nhật Code.gs, phải **sửa deployment Web App hiện có → phiên bản mới → Triển khai**.
+Chỉ bấm Lưu hoặc Chạy trong editor không cập nhật mã đang phục vụ URL `/exec`.
+Giữ nguyên Script Properties và URL; không tạo lại RSA/ADMIN_SECRET khi cập nhật.
+Ứng dụng quản lý mới yêu cầu API v4 trước khi gửi thao tác tạo/lưu Key thử, tránh bị server cũ xử lý thành Key một máy.
+
+Kiểm thử: `node --test license-server/tests/*.test.cjs` (37 ca),
+`python -m pytest code/tests UngdungQuanLyKey/tests` (351 ca). Đây là mô phỏng API và chữ ký thật,
+không phải đã triển khai code v4 hoặc tạo Key lên Google của chủ sở hữu.
+
 ## 1. Chuẩn bị khóa ký trên máy chủ sở hữu
 
 Khóa đã được tạo ở `.private/licensing` trên máy phát triển hiện tại; giữ và sao lưu bộ khóa này.

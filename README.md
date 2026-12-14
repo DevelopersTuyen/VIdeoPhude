@@ -1,4 +1,48 @@
-# Video.O.T — Windows MVP 0.3.3
+# Video.O.T — Windows MVP 0.5.10
+
+**0.5.10 đã build:** Telegram trả thêm tiêu đề/hashtag sau video, có nút Sao chép và gửi lại riêng phần chữ.
+AI local dựa trên phụ đề/bài đã lưu, có cache và fallback metadata; giữ Key và dữ liệu portable.
+665 Python + 37 API đạt, EXE/ZIP đã kiểm tra. Gửi khách [ZIP Windows 0.5.10](dist/Video.O.T-0.5.10-Windows-x64-20261205-090726.zip);
+giải nén toàn bộ rồi mở `Video.O.T.exe`. Xem [hướng dẫn và giới hạn](wiki/46-telegram-post-text.md).
+
+## Lịch sử 0.5.9
+
+**0.5.9 đã build:** tên tác vụ theo ngày giờ/thời lượng/tiêu đề; Khám phá có Kiểm tra đăng nhập và
+Mở trình duyệt đăng nhập Douyin/Rednote, lưu phiên để dùng khi tìm. 648 Python + 37 API đạt;
+EXE/ZIP đã kiểm tra, Key và dữ liệu portable giữ nguyên.
+Gửi khách [ZIP Windows 0.5.9](dist/Video.O.T-0.5.9-Windows-x64-20261205-000327.zip); giải nén toàn bộ rồi mở `Video.O.T.exe`.
+Xem [hướng dẫn và giới hạn kiểm chứng](wiki/45-task-names-and-platform-login.md).
+
+## Lịch sử 0.5.8
+
+**0.5.8 đã build:** mỗi khách kết nối bot Telegram riêng, gửi link/chọn cài đặt từ chat,
+nhận thông báo và video khi hoàn tất. Video lớn tạo bản nhẹ gửi Telegram, giữ nguyên bản gốc trên PC.
+Máy/ứng dụng phải đang chạy; có thể thu xuống khay. Xem [thiết lập Telegram](wiki/44-telegram.md).
+633 Python hồi quy và các lượt kiểm tra liên quan đạt; EXE/ZIP đã kiểm tra, Key/dữ liệu portable giữ nguyên.
+Chưa có Token để kiểm chứng bot thật; Telegram trong phép tích hợp dùng fixture.
+Gửi khách [ZIP Windows 0.5.8](dist/Video.O.T-0.5.8-Windows-x64-20261204-221937.zip); giải nén toàn bộ rồi mở `Video.O.T.exe`.
+
+## Lịch sử 0.5.7
+
+**0.5.7 đã build:** sửa Khám phá ít/sai video, kết hợp nguồn và tìm bổ sung, xếp khớp tiêu đề,
+hiển thị số video từng nền tảng. Ba từ khóa khách đã thử đều có 10 YouTube trên source/UI.
+606 Python hồi quy và 120 ca liên quan đạt; EXE/ZIP đã kiểm tra, Key và dữ liệu portable giữ nguyên.
+Gửi khách [ZIP Windows 0.5.7](dist/Video.O.T-0.5.7-Windows-x64-20261204-184436.zip); giải nén toàn bộ rồi mở `Video.O.T.exe`.
+TikTok/Douyin/Rednote vẫn có thể bị chặn/xác minh; xem [bằng chứng và giới hạn](wiki/43-discovery-quality.md).
+
+## Lịch sử 0.5.6
+
+**0.5.6 đã build:** AI đề xuất nội dung đăng từ phụ đề, Khám phá theo từ khóa Việt/Anh/Trung,
+tìm ngầm trong trình duyệt và lưu ý tưởng. 571 Python + 37 API đạt; EXE và ZIP giải nén đã kiểm tra.
+Gửi khách [ZIP Windows 0.5.6](dist/Video.O.T-0.5.6-Windows-x64-20261204-180046.zip); giải nén toàn bộ rồi mở `Video.O.T.exe`.
+Xem [hướng dẫn nguồn tìm và giới hạn](wiki/42-platform-background.md) và [bản Windows](wiki/14-windows-release.md).
+
+**0.5.5 đã build:** kéo vị trí phụ đề, trạng thái chờ ASR/checkpoint đổi thiết bị, cảnh báo driver/Ollama. 486 Python + 37 API đạt. ZIP gửi khách: [`dist\Video.O.T-0.5.5-Windows-x64-20261204-120455.zip`](dist/Video.O.T-0.5.5-Windows-x64-20261204-120455.zip). Xem [bản Windows](wiki/14-windows-release.md).
+
+**0.5.4 đã build:** bộ cài thư viện NVIDIA theo nhu cầu, nhận ba hãng GPU và driver đúng hãng. AMD/Intel Whisper tạm CPU. Xem [bộ cài GPU](wiki/36-gpu-components.md).
+
+**0.5.3 đã build:** Edge/Chrome/Cốc Cốc, hướng dẫn CUDA và tự đề xuất cấu hình/model trong Cài đặt AI.
+Xem [bản Windows và ZIP gửi khách](wiki/14-windows-release.md).
 
 Dán link hoặc chọn video trên máy → chọn nhu cầu → ứng dụng tự tải/nạp, nhận dạng,
 dịch và tạo phụ đề → xem video, chỉnh phụ đề rồi lưu/xuất lại.
@@ -67,6 +111,41 @@ vẫn xuất MP4 có âm thanh đã chọn.
 Trong **Âm thanh & giọng đọc**, có thể tắt tiếng gốc, giảm âm lượng làm nền hoặc thay bằng giọng đọc phụ đề.
 
 ## Giọng đọc phụ đề
+
+**0.4.0:** Có **Tùy chỉnh nền & chữ phụ đề** ở bước tùy chọn và dưới editor: rộng/cao tối thiểu,
+màu/độ đậm nền, màu/cỡ chữ, kèm bố cục xem thử. Cửa sổ âm thanh có **Nhạc nền** để chọn file local,
+nghe thử, chỉnh âm lượng và lặp; trộn cùng tiếng gốc/giọng đọc hoặc chỉ giữ nhạc.
+Áp dụng rồi **Lưu / xuất lại video**. Xem [nền phụ đề và nhạc nền](wiki/23-caption-and-music.md).
+
+**0.4.1:** Nhận link Douyin Jingxuan/modal_id và menu chọn file cookie Netscape local,
+chỉ dùng cho Douyin trong phiên ứng dụng. Link thử thật hiện yêu cầu cookie mới;
+chưa nghiệm thu tải MP4 Douyin với phiên người dùng. Xem [hướng dẫn tải Douyin](wiki/24-douyin-download.md).
+
+**0.4.2:** Mỗi bước có %, thời gian đã chạy và còn lại ước tính; giữ thời gian khi xong,
+không cộng thời gian chờ tài nguyên/tạm dừng. FFmpeg báo tiến độ thật; không tự tăng % khi engine
+chưa có số đo. Xem [tiến độ từng bước](wiki/25-step-progress.md).
+
+**0.4.3:** Bảng Tác vụ mặc định **Mới nhất trước** theo ngày tạo, có hiển thị ngày giờ.
+Chọn **Ưu tiên xử lý** để kéo thả thứ tự chạy; xem [tiến độ và bảng Tác vụ](wiki/25-step-progress.md).
+
+**0.4.4:** Dán nguyên link chia sẻ RedNote, tự chuẩn hóa hostname và giữ nguyên đuôi/xsec_token.
+Ưu tiên luồng video dọc đúng chất lượng trước bản gốc không rõ kích thước; xem [tải RedNote](wiki/26-rednote-share.md).
+
+**0.4.5:** Theme cố định cho toàn ứng dụng, giữ ảnh nền trên màn hình chính và các cửa sổ;
+thêm phiên bản/Hỗ trợ và Đăng ký sử dụng trước nhập Key, mở đúng QR Zalo đã đóng gói.
+Xem [giao diện cố định](wiki/28-fixed-theme.md) và [hỗ trợ/đăng ký](wiki/27-support-registration.md).
+
+**0.5.2:** dịch và tạo giọng song song; câu trùng dùng chung ghi âm, giảm xử lý âm thanh thừa.
+EXE/ZIP đã build và kiểm tra; bật giọng đọc trước khi xử lý. Xem [bản Windows](wiki/14-windows-release.md).
+
+**0.5.1:** xem Cài đặt AI khi tác vụ chạy, kiểm tra CPU/GPU và thiết bị Whisper thực tế.
+EXE/ZIP đã build và kiểm tra; xem [bản phát hành Windows](wiki/14-windows-release.md).
+
+**0.5.0:** tải Douyin bằng phiên khách Edge/Chrome, không cần nhập cookie/token; đã bỏ menu Cookie Douyin.
+Deno và tệp hỗ trợ có trong bundle, khách không cần cài Node.js. Có xử lý hàng loạt, phân vai giọng
+thủ công, cắt/đổi khung, nút Tác vụ mới và giữ %/checkpoint sau khi đóng ứng dụng.
+Xem [tải Douyin](wiki/24-douyin-download.md), [hướng dẫn 2–4–6](wiki/29-batch-voices-clips.md),
+[tiếp tục tác vụ](wiki/30-resume-checkpoints.md). Bản portable và ZIP 0.5.0 đã build/kiểm tra.
 
 1. Mở **Âm thanh & giọng đọc** ở bước tùy chọn hoặc dưới bảng chỉnh phụ đề.
 2. Bật **Tạo giọng đọc phụ đề khi xuất video**, chọn nam/nữ và bộ đọc.

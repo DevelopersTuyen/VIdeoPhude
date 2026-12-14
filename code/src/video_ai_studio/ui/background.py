@@ -9,7 +9,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QWidget
+
+from video_ai_studio.branding import BACKGROUND_PATH
+from video_ai_studio.ui.theme import apply_theme
 
 FALLBACK = QColor("#0b111b")
 OVERLAY = QColor(4, 9, 20, 80)
@@ -42,3 +45,16 @@ class CoverBackground:
         top = (image.height() - rect.height()) // 2
         painter.drawPixmap(rect, image, QRect(left, top, rect.width(), rect.height()))
         painter.fillRect(rect, OVERLAY)
+
+
+class BrandedDialog(QDialog):
+    """Use the bundled artwork on product dialogs, including first-run activation."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        apply_theme(QApplication.instance())
+        self._background = CoverBackground(BACKGROUND_PATH)
+
+    def paintEvent(self, event):
+        self._background.paint(self)
+        super().paintEvent(event)

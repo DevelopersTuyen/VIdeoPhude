@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 from video_ai_studio.ui.background import CoverBackground
 
 from key_manager.client import AdminClient, AdminError, Connection, random_key, valid_sheet_url
-from key_manager.editor import RecordDialog
+from key_manager.editor import RecordDialog, is_shared_trial
 from key_manager.i18n import translate
 from key_manager.settings import app_root, save_settings
 
@@ -312,6 +312,13 @@ class MainWindow(QMainWindow):
         self.status_filter.setCurrentIndex(max(0, self.status_filter.findData(value)))
         self.status_filter.blockSignals(False)
         self.table.setHorizontalHeaderLabels([self.text(key) for key in self.columns])
+        for row, record in enumerate(self.records):
+            if is_shared_trial(record):
+                item = self.table.item(row, self.columns.index("device"))
+                if item is not None:
+                    item.setText(self.text("unlimited_devices"))
+        if self._editor is not None:
+            self._editor.retranslate(self.language)
         self.offline_note.setText(self.text("offline_note"))
         self._footer()
         self._controls()
@@ -345,6 +352,8 @@ class MainWindow(QMainWindow):
                 )
             )
         self.buttons["sheet"].setEnabled(free and valid_sheet_url(self.connection.spreadsheet_url))
+        if selected and is_shared_trial(self.selected()):
+            self.buttons["reset"].setEnabled(False)
         self.buttons["previous"].setEnabled(free and self.offset > 0)
         self.buttons["next"].setEnabled(free and self.offset + 200 < self.total)
         for widget in (self.table, self.search, self.status_filter, self.language_box):
@@ -387,6 +396,8 @@ class MainWindow(QMainWindow):
         for row, record in enumerate(self.records):
             for col, key in enumerate(self.columns):
                 value = str(record.get(key, ""))
+                if key == "device" and is_shared_trial(record):
+                    value = self.text("unlimited_devices")
                 item = QTableWidgetItem(value)
                 item.setToolTip(value)
                 if key == "status":
@@ -467,6 +478,9 @@ class MainWindow(QMainWindow):
     def _reset(self):
         record = self.selected()
         if not record or self._thread:
+            return
+        if is_shared_trial(record):
+            self.notice.setText(self.text("error.trial_reset_unsupported"))
             return
         if (
             QMessageBox.question(

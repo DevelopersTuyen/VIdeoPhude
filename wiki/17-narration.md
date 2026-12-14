@@ -1,5 +1,11 @@
 # Âm thanh và giọng đọc — 0.2.0
 
+## Tạo giọng khi đang dịch — 0.5.2, đã build 2026-12-02
+
+Khi bật đọc phụ đề, nhóm dịch vừa commit được tạo giọng trong lúc dịch nhóm tiếp theo.
+Bước xuất dùng lại cache WAV, giữ phân vai/cắt đoạn/nhóm chồng thời gian và giới hạn Edge 2, Windows 1.
+Chi tiết, giới hạn tăng tốc và kiểm chứng: [32 — Dịch và tạo giọng song song](32-translation-speech.md).
+
 ## Bổ sung 0.3.3 — Edge ngắt kết nối 1006
 
 Đã tái hiện `ConnectionClosedBeforeAudio`, mã 1006 và đã nhận `turn.start/response` trước khi lỗi.
@@ -147,3 +153,13 @@ Tài liệu engine: [Edge-TTS](https://github.com/rany2/edge-tts),
 [giọng tiếng Việt Microsoft](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support),
 [Windows installed voices](https://learn.microsoft.com/en-us/dotnet/api/system.speech.synthesis.speechsynthesizer.getinstalledvoices),
 [Windows SSML](https://learn.microsoft.com/en-us/dotnet/api/system.speech.synthesis.speechsynthesizer.speakssml).
+
+## Bổ sung source 2026-12-01
+
+Đã có gán nhân vật thủ công cho từng cue, hồ sơ nam/nữ/rate/pitch/pause và cache theo giọng.
+TTS đổi mốc khi cắt đoạn xuất; chưa diarization/voice cloning/lip-sync, chưa build EXE mới.
+Hướng dẫn và kiểm chứng tại [29-batch-voices-clips.md](29-batch-voices-clips.md).
+
+Source mới giữ cả WAV narration hoàn chỉnh trong workspace; xuất lại dở được lưu ý định/cấu hình
+và có thể tiếp tục sau khi đóng app. Video dài lấy voice/nhạc đúng timeline từng đoạn xuất,
+không gọi lại nhóm TTS đã cache. Xem [30-resume-checkpoints.md](30-resume-checkpoints.md).

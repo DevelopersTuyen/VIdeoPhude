@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "video-ai-studio"
-version = "0.3.3"
+version = "0.5.11"
 description = "Windows desktop workspace for Vietnamese video translation and subtitles"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = ["PySide6>=6.8,<7", "yt-dlp[default]", "cryptography==50.0.2"]
+dependencies = ["PySide6>=6.8,<7", "yt-dlp[default]", "cryptography==50.0.2", "Pillow==13.0.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
-processing = ["faster-whisper==1.2.1", "av>=14,<19", "httpx", "numpy", "imageio-ffmpeg", "deno>=2,<3", "edge-tts==7.4.1"]
+processing = ["faster-whisper==1.2.1", "av>=14,<19", "httpx", "numpy", "imageio-ffmpeg", "deno>=2,<3", "edge-tts==7.4.1", "rapidocr-onnxruntime==1.4.4", "opencv-python==5.1.0.95"]
 build = ["pyinstaller>=6,<7"]
 online = ["edge-tts"]
 
@@ -23,7 +23,7 @@ video-ai-studio = "video_ai_studio.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-video_ai_studio = ["assets/*.png", "assets/*.ico"]
+video_ai_studio = ["assets/*.png", "assets/*.ico", "providers/*.js"]
 
 [tool.ruff]
 target-version = "py312"

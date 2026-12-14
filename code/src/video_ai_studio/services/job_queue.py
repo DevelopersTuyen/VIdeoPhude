@@ -11,7 +11,7 @@ import json
 import threading
 from collections import Counter
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from threading import Condition, Event
 
@@ -27,7 +27,18 @@ MAX_ACTIVE_JOBS = 3
 # Progress messages: retries only update the status line; repeated progress keys
 # rewrite one log line instead of adding hundreds.
 STATUS_ONLY = frozenset({"voice.retry"})
-COLLAPSED = frozenset({"voice.progress"})
+COLLAPSED = frozenset(
+    {
+        "voice.progress",
+        "voice.aligning",
+        "voice.prefetch_progress",
+        "asr.recognized",
+        "asr.loading_wait",
+        "asr.audio_wait",
+        "asr.segment_wait",
+        "asr.cancel_pending",
+    }
+)
 
 
 def record_message(log: list, message: tuple) -> str:
@@ -121,13 +132,24 @@ def stage_slot(resource: str, cancel: Event, report=None, stage: str | None = No
         yield
         return
     gate, job_id = context
+    waited = False
 
     def waiting():
+        nonlocal waited
+        waited = True
         if report is not None:
-            report(Progress(stage or resource, message=f"queue.waiting_{resource}"))
+            report(Progress(stage or resource, message=f"queue.waiting_{resource}", waiting=True))
 
     with gate.slot(resource, job_id, cancel, waiting):
+        if report is not None and waited:
+            report(Progress(stage or resource, message="queue.resource_ready"))
         yield
+
+
+def inherited_job_context():
+    """Capture the caller's queue identity for entry on a child worker thread."""
+    context = getattr(_local, "context", None)
+    return job_context(*context) if context is not None else nullcontext()
 
 
 class QueueStore:
@@ -139,17 +161,29 @@ class QueueStore:
         self.path = path
 
     def load(self) -> list[Path]:
+        return [Path(item["dir"]) for item in self.load_records()]
+
+    def load_records(self) -> list[dict]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             if data.get("version") != self.VERSION or not isinstance(data.get("jobs"), list):
                 return []
-            return [Path(item["dir"]) for item in data["jobs"] if isinstance(item.get("dir"), str)]
+            return [
+                item
+                for item in data["jobs"]
+                if isinstance(item, dict) and isinstance(item.get("dir"), str)
+            ]
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
             return []
 
-    def save(self, directories: list[Path]) -> None:
+    def save(self, directories: list[Path], records: dict | None = None) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         write_json(
             self.path,
-            {"version": self.VERSION, "jobs": [{"dir": str(path)} for path in directories]},
+            {
+                "version": self.VERSION,
+                "jobs": [
+                    {"dir": str(path), **(records or {}).get(str(path), {})} for path in directories
+                ],
+            },
         )

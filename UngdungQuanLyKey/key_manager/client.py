@@ -94,9 +94,11 @@ class AdminClient:
             # Do not send new editing semantics to a legacy deployment: its generic
             # 'invalid' error incorrectly looks like a problem with the customer's name.
             capabilities = self.call("list", cancel, offset=0, query="", status="")
+            fields = params.get("fields")
+            required = 4 if isinstance(fields, dict) and fields.get("shared_trial") is True else 3
             if (
                 type(capabilities.get("admin_api_version")) is not int
-                or capabilities["admin_api_version"] < 3
+                or capabilities["admin_api_version"] < required
             ):
                 raise AdminError("upgrade")
         nonce = secrets.token_hex(24)
@@ -199,6 +201,8 @@ class AdminClient:
                     "invalid_dates",
                     "invalid_status",
                     "upgrade",
+                    "license_type_immutable",
+                    "trial_reset_unsupported",
                 }
                 raise AdminError(data.get("error") if data.get("error") in allowed else "server")
             if not isinstance(data.get("data"), dict):

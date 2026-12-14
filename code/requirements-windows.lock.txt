@@ -1,5 +1,5 @@
 # Verified Windows x64 / Python 3.12 environment, 2026-11-30.
-# Includes development and packaging tools; no model weights.
+# Includes development and packaging tools; RapidOCR bundles its small OCR models.
 altgraph==0.17.5
 anyio==4.16.0
 av==18.1.1
@@ -26,6 +26,7 @@ imageio-ffmpeg==0.8.2
 iniconfig==2.3.1
 mutagen==1.48.1
 numpy==2.5.5
+Pillow==13.0.0
 onnxruntime==1.32.0
 packaging==26.4
 pefile==2024.8.26
@@ -72,3 +73,10 @@ yarl==1.25.1
 cryptography==50.0.2
 cffi==2.1.1
 pycparser==3.12
+
+# Local text detection for adaptive subtitle covers (CPU, no network at runtime).
+rapidocr-onnxruntime==1.4.4
+opencv-python==5.1.0.95
+pyclipper==1.4.0
+shapely==2.2.0
+six==1.17.0

@@ -68,23 +68,60 @@ def main():
 
         def check():
             try:
+                from key_manager.editor import RecordDialog
+                from key_manager.settings import app_root
+
+                settings_file = app_root() / ".private/settings.bin"
+                saved_settings = settings_file.read_bytes() if settings_file.exists() else None
                 assert window.windowTitle() == window.text("title")
                 assert window.table.columnCount() == 9 and not window.windowIcon().isNull()
                 assert not window._background.source.isNull()
                 assert window._thread is None
+                # Diagnostics must not rewrite the owner's encrypted connection.
+                window.language_box.blockSignals(True)
+                editor = RecordDialog(window.text, parent=window)
+                window._editor = editor
+                editor.generated("VOT-" + "A" * 64)
+                editor.shared_trial.setChecked(True)
+                editor.fields["end"].setDate(editor.fields["start"].date().addDays(6))
+                assert editor.save.isEnabled() and not editor.lifetime.isEnabled()
+                assert (
+                    editor.values()["shared_trial"]
+                    and editor.values()["plan"] == "Dùng thử chung · 7 ngày"
+                )
+                key_field = editor.fields["key"]
                 window.language_box.setCurrentIndex(1)
+                window.language = "en"
+                window._retranslate()
                 assert "Key Manager" in window.windowTitle()
+                assert editor.shared_trial.text() == window.text("shared_trial")
                 window.language_box.setCurrentIndex(0)
+                window.language = "vi"
+                window._retranslate()
+                window.language_box.blockSignals(False)
+                assert editor.fields["key"] is key_field
                 app.processEvents()
                 if args.screenshot:
                     args.screenshot.parent.mkdir(parents=True, exist_ok=True)
                     assert window.grab().save(str(args.screenshot))
+                    editor.show()
+                    app.processEvents()
+                    assert editor.grab().save(
+                        str(args.screenshot.with_name(args.screenshot.stem + "-trial.png"))
+                    )
+                editor.reject()
+                window._editor = None
+                assert (
+                    settings_file.read_bytes() if settings_file.exists() else None
+                ) == saved_settings
                 report.update(
                     columns=9,
                     languages=["vi", "en"],
                     network_requests=0,
                     owner_license_required=False,
                     background_artwork=True,
+                    shared_trial_controls=True,
+                    private_settings_unchanged=True,
                 )
             except Exception as exc:
                 report.update(ok=False, error=type(exc).__name__)

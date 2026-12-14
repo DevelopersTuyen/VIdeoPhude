@@ -45,7 +45,7 @@ def ollama_api(tmp_path):
                     }
                 )
             else:
-                self.respond({"models": [{"name": "qwen2.5:1.5b"}]})
+                self.respond({"models": [{"name": "qwen2.5:1.5b", "size_vram": 1048576}]})
 
         def do_POST(self):
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -83,7 +83,11 @@ def test_ollama_inventory_pull_load_and_server_errors(ollama_api):
     settings, calls, _ = ollama_api
     events = []
     result = manage_ollama(settings, "check", "", events.append, Event())
-    assert result == {"installed": ["qwen2.5:1.5b"], "running": ["qwen2.5:1.5b"]}
+    assert result == {
+        "installed": ["qwen2.5:1.5b"],
+        "running": ["qwen2.5:1.5b"],
+        "running_devices": [{"name": "qwen2.5:1.5b", "size_vram": 1048576}],
+    }
     manage_ollama(settings, "load", "qwen2.5:1.5b", events.append, Event())
     assert calls[-1] == (
         "/api/generate",

@@ -27,6 +27,7 @@ from video_ai_studio.licensing.manager import LicenseManager
 from video_ai_studio.licensing.protocol import ISSUER, LicensePolicy, verify_token
 from video_ai_studio.licensing.storage import LicenseStore, device_id
 from video_ai_studio.licensing.transport import LicenseTransport
+from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.services.pipeline import Pipeline
 from video_ai_studio.ui.i18n import translate
 from video_ai_studio.ui.license_dialog import LicenseDialog
@@ -633,6 +634,47 @@ def test_license_dialog_restores_saved_key_and_only_reveals_it_on_request(setup,
     dialog.reject()
     dialog.deleteLater()
     app.processEvents()
+
+
+@pytest.mark.parametrize("language", ["vi", "en"])
+def test_registration_is_available_offline_before_first_key_without_license_request(
+    setup, tmp_path, monkeypatch, language
+):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QImage
+
+    from video_ai_studio.ui import support_dialog
+
+    manager, server, clock, store = setup
+    app = QApplication.instance() or QApplication([])
+    image = QImage(240, 320, QImage.Format.Format_RGB32)
+    image.fill(0xFFFFFF)
+    raster = tmp_path / "render-fixture.png"
+    assert image.save(str(raster))
+    monkeypatch.setattr(support_dialog, "support_qr_path", lambda: raster)
+    network_policy().set_mode("offline")
+    dialog = LicenseDialog(manager, lambda key, **params: translate(language, key).format(**params))
+    dialog.show()
+    app.processEvents()
+    try:
+        assert not manager.saved_key and not manager.status().allowed
+        assert not dialog.refresh.isEnabled() and not dialog.continue_button.isEnabled()
+        assert dialog.register_button.isEnabled() and dialog.register_button.isVisible()
+        dialog.register_button.click()
+        app.processEvents()
+        contact = dialog._support_dialog
+        assert contact.isVisible() and contact.has_qr and contact.registration
+        assert contact.heading.text() == translate(language, "support.register")
+        assert not server.calls and not manager.saved_key and not manager.status().allowed
+        assert not store.path.exists()
+        contact.reject()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert dialog._support_dialog is None
+    finally:
+        dialog.reject()
+        dialog.deleteLater()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
 
 
 def test_license_dialog_remove_save_check_flow_works_offline_then_online(setup):

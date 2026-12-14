@@ -17,7 +17,7 @@ from video_ai_studio.domain.workflow import (
     check_cancel,
 )
 from video_ai_studio.providers.contracts import Report
-from video_ai_studio.providers.ollama import local_models
+from video_ai_studio.providers.ollama import cuda_toolchain_error, local_models
 from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.storage.config import Settings
 
@@ -84,7 +84,11 @@ def server_error(response) -> WorkflowError:
         detail = body.get("error") if isinstance(body, dict) else None
     except ValueError:
         detail = None
-    detail = str(detail or response.reason_phrase or "Ollama request failed")[:1200]
+    detail = str(detail or response.reason_phrase or "Ollama request failed")
+    toolchain = cuda_toolchain_error(detail)
+    if toolchain:
+        return toolchain
+    detail = detail[:1200]
     lower = detail.lower()
     if "token repeat limit" in lower or "repetition" in lower:
         return WorkflowError("error.translation_repetition")
@@ -184,7 +188,10 @@ class OllamaTranslator:
                         last_error = error
                         if len(batch) > 1:
                             break
-                    elif error.key == "error.translation_memory" or response.status_code not in {
+                    elif error.key in {
+                        "error.translation_memory",
+                        "error.ollama_cuda_toolchain",
+                    } or response.status_code not in {
                         429,
                         500,
                         502,

@@ -12,6 +12,16 @@ from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.storage.config import Settings
 
 
+def cuda_toolchain_error(detail: str) -> WorkflowError | None:
+    """Identify Ollama's CUDA/PTX mismatch, independently of Whisper settings."""
+    lower = detail.lower()
+    if "cuda_error_unsupported_ptx_version" in lower or (
+        "ptx" in lower and ("unsupported toolchain" in lower or "unsupported ptx version" in lower)
+    ):
+        return WorkflowError("error.ollama_cuda_toolchain", detail=detail[:1200])
+    return None
+
+
 def local_models(settings: Settings, cancel: Event, start: bool = False) -> list[str]:
     import httpx
 

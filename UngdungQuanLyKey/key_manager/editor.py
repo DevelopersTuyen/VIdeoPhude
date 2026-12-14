@@ -20,6 +20,18 @@ from PySide6.QtWidgets import (
 )
 
 
+def is_shared_trial(record):
+    if record.get("shared_trial") is True:
+        return True
+    plan = unicodedata.normalize("NFD", str(record.get("plan", ""))).lower()
+    plan = (
+        "".join(char for char in plan if not unicodedata.combining(char)).replace("đ", "d").strip()
+    )
+    return bool(
+        re.fullmatch(r"(dung thu chung|shared trial)(?:\s*·\s*[1-9][0-9]*\s+(ngay|days?))?", plan)
+    )
+
+
 class DateInput(QDateEdit):
     def __init__(self, text, value="", language="vi"):
         super().__init__()
@@ -72,7 +84,7 @@ class RecordDialog(QDialog):
         self.setWindowTitle(text("edit_title" if record else "new_title"))
         self.setMinimumWidth(700)
         layout, form = QVBoxLayout(self), QFormLayout()
-        self.fields = {}
+        self.fields, self.labels, self.hints = {}, {}, {}
         source = record or {"start": QDate.currentDate().toString("yyyy-MM-dd")}
         for name in ("customer", "key", "start", "end", "plan", "status", "notes"):
             if name in {"start", "end"}:
@@ -104,15 +116,16 @@ class RecordDialog(QDialog):
                     editor.setReadOnly(True)
                     editor.setCursorPosition(0)
             self.fields[name] = editor
+            self.labels[name] = QLabel(text(name))
             if name == "key":
                 row = QHBoxLayout()
                 row.addWidget(editor, 1)
                 self.generate = QPushButton(text("generate_key"))
                 self.generate.setToolTip(text("key_hint"))
                 row.addWidget(self.generate)
-                form.addRow(text(name), row)
+                form.addRow(self.labels[name], row)
             else:
-                form.addRow(text(name), editor)
+                form.addRow(self.labels[name], editor)
         self.lifetime = QCheckBox(text("lifetime"))
         plan = unicodedata.normalize("NFD", str(source.get("plan", ""))).lower()
         plan = (
@@ -124,11 +137,20 @@ class RecordDialog(QDialog):
             not source.get("end") and plan in {"vinh vien", "tron doi", "lifetime", "perpetual"}
         )
         form.insertRow(4, self.lifetime)
+        self.shared_trial = QCheckBox(text("shared_trial"))
+        self.shared_trial.setChecked(is_shared_trial(source))
+        self.shared_trial.setToolTip(text("shared_trial_hint"))
+        self.shared_trial.setEnabled(self.allow_generate)
+        form.insertRow(0, self.shared_trial)
         layout.addLayout(form)
+        self.trial_hint = QLabel(text("shared_trial_hint"))
+        self.trial_hint.setWordWrap(True)
+        layout.addWidget(self.trial_hint)
         for key in ("date_hint", "key_hint"):
             hint = QLabel(text(key))
             hint.setWordWrap(True)
             layout.addWidget(hint)
+            self.hints[key] = hint
         self.feedback = QLabel()
         self.feedback.setTextFormat(Qt.TextFormat.PlainText)
         self.feedback.setWordWrap(True)
@@ -147,23 +169,32 @@ class RecordDialog(QDialog):
         for name in ("start", "end"):
             self.fields[name].dateChanged.connect(self._update)
         self.lifetime.toggled.connect(self._update)
+        self.shared_trial.toggled.connect(self._trial_changed)
         self.fields["status"].currentIndexChanged.connect(self._update)
+        self._trial_changed()
+
+    def _trial_changed(self):
+        if self.shared_trial.isChecked():
+            self.lifetime.setChecked(False)
         self._update()
 
     def _update(self):
         start, end = self.fields["start"], self.fields["end"]
+        lifetime = self.lifetime.isChecked() and not self.shared_trial.isChecked()
         valid_start = bool(start.value()) and not start.source_invalid
         valid_end = bool(end.value()) and not end.source_invalid and start.date() <= end.date()
-        dates_valid = valid_start and (self.lifetime.isChecked() or valid_end)
-        if self.lifetime.isChecked():
+        dates_valid = valid_start and (lifetime or valid_end)
+        if lifetime:
             duration = self.text("plan_lifetime")
         elif dates_valid:
             duration = self.text("duration_days", days=start.date().daysTo(end.date()) + 1)
         else:
             duration = self.text("duration_pending")
+        if self.shared_trial.isChecked():
+            duration = self.text("shared_trial_plan", duration=duration)
         self.fields["plan"].setText(duration)
         invalid = start.source_invalid or (
-            not self.lifetime.isChecked()
+            not lifetime
             and (
                 end.source_invalid or (bool(start.value()) and bool(end.value()) and not valid_end)
             )
@@ -179,8 +210,11 @@ class RecordDialog(QDialog):
         elif self._date_error_shown:
             self.feedback.clear()
             self._date_error_shown = False
-        self.fields["end"].setEnabled(not self._busy and not self.lifetime.isChecked())
+        self.fields["end"].setEnabled(not self._busy and not lifetime)
+        self.trial_hint.setVisible(self.shared_trial.isChecked())
         self.generate.setEnabled(not self._busy and self.allow_generate)
+        self.shared_trial.setEnabled(not self._busy and self.allow_generate)
+        self.lifetime.setEnabled(not self._busy and not self.shared_trial.isChecked())
         key_valid = bool(re.fullmatch(r"[A-Z0-9-]{20,100}", self.fields["key"].text()))
         self.save.setEnabled(
             not self._busy
@@ -191,14 +225,16 @@ class RecordDialog(QDialog):
 
     def values(self):
         start, end = self.fields["start"], self.fields["end"]
-        lifetime = self.lifetime.isChecked()
+        lifetime = self.lifetime.isChecked() and not self.shared_trial.isChecked()
         return {
             "customer": self.fields["customer"].text(),
             "start": start.value(),
             "end": "" if lifetime else end.value(),
-            "plan": "Vĩnh viễn" if lifetime else f"{start.date().daysTo(end.date()) + 1} ngày",
+            "plan": ("Dùng thử chung · " if self.shared_trial.isChecked() else "")
+            + ("Vĩnh viễn" if lifetime else f"{start.date().daysTo(end.date()) + 1} ngày"),
             "status": self.fields["status"].currentData(),
             "notes": self.fields["notes"].toPlainText(),
+            "shared_trial": self.shared_trial.isChecked(),
         }
 
     def generated(self, key, checked=True):
@@ -206,6 +242,27 @@ class RecordDialog(QDialog):
         self.fields["key"].setCursorPosition(0)
         self.feedback.setStyleSheet("color: #34d399" if checked else "color: #7dd3fc")
         self.feedback.setText(self.text("key_generated" if checked else "key_checking"))
+
+    def retranslate(self, language="vi"):
+        self.setWindowTitle(self.text("edit_title" if self.record else "new_title"))
+        for key, label in self.labels.items():
+            label.setText(self.text(key))
+        for key, hint in self.hints.items():
+            hint.setText(self.text(key))
+        self.shared_trial.setText(self.text("shared_trial"))
+        self.shared_trial.setToolTip(self.text("shared_trial_hint"))
+        self.trial_hint.setText(self.text("shared_trial_hint"))
+        self.lifetime.setText(self.text("lifetime"))
+        self.generate.setText(self.text("generate_key"))
+        self.generate.setToolTip(self.text("key_hint"))
+        self.save.setText(self.text("save"))
+        self.close_button.setText(self.text("cancel"))
+        for name in ("start", "end"):
+            self.fields[name].setLocale(QLocale("vi_VN" if language == "vi" else "en_US"))
+            self.fields[name].setSpecialValueText(self.text("choose_date"))
+        for index, key in enumerate(("active", "blocked", "revoked")):
+            self.fields["status"].setItemText(index, self.text(key))
+        self._update()
 
     def set_busy(self, busy):
         self._busy = busy

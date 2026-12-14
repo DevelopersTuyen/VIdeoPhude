@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -17,7 +17,9 @@ from PySide6.QtWidgets import (
 )
 
 from video_ai_studio.branding import APP_NAME
-from video_ai_studio.ui.job_manager import JobEntry, JobManager
+from video_ai_studio.ui.background import BrandedDialog
+from video_ai_studio.ui.job_manager import JobEntry, JobManager, created_datetime
+from video_ai_studio.ui.progress_text import step_details
 
 STATUS_COLORS = {
     "running": "#7dd3fc",
@@ -48,7 +50,7 @@ def ask_close_choice(parent, text: Callable[..., str], count: int, tray: bool) -
     return "minimize" if clicked is minimize else "quit" if clicked is quit_button else "cancel"
 
 
-class TasksDialog(QDialog):
+class TasksDialog(BrandedDialog):
     view_requested = Signal(str)
 
     def __init__(self, manager: JobManager, text: Callable[..., str], parent=None):
@@ -59,8 +61,19 @@ class TasksDialog(QDialog):
         self.setModal(False)
         layout = QVBoxLayout(self)
         hint = QLabel(text("queue.hint"))
+        self.hint = hint
         hint.setWordWrap(True)
         layout.addWidget(hint)
+        sort_row = QHBoxLayout()
+        self.sort_label = QLabel(text("queue.sort"))
+        self.sort_selector = QComboBox()
+        for mode in ("recent", "priority"):
+            self.sort_selector.addItem(text(f"queue.sort_{mode}"), mode)
+        self.sort_selector.setAccessibleName(text("queue.sort"))
+        sort_row.addWidget(self.sort_label)
+        sort_row.addWidget(self.sort_selector)
+        sort_row.addStretch()
+        layout.addLayout(sort_row)
         self.list = QListWidget()
         self.list.setObjectName("tasksList")
         self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
@@ -109,10 +122,16 @@ class TasksDialog(QDialog):
         self.list.itemDoubleClicked.connect(lambda item: self._view())
         # Apply the new order after Qt finishes the drop, then redraw from the manager.
         self.list.model().rowsMoved.connect(lambda *args: QTimer.singleShot(0, self._apply_order))
+        self.sort_selector.currentIndexChanged.connect(self.refresh)
         manager.changed.connect(self.refresh)
         manager.progress.connect(self._update_one)
+        self._clock_timer = QTimer(self)
+        self._clock_timer.setInterval(1000)
+        self._clock_timer.timeout.connect(self._tick_clocks)
+        self._clock_timer.start()
         self._labels = [
             (hint, "queue.hint"),
+            (self.sort_label, "queue.sort"),
             (self.empty, "queue.empty"),
             (self.view_button, "queue.view"),
             (self.pause_button, "queue.pause"),
@@ -130,9 +149,19 @@ class TasksDialog(QDialog):
         self.setWindowTitle(APP_NAME + " • " + self.text("queue.title"))
         for widget, key in self._labels:
             widget.setText(self.text(key))
+        self.sort_selector.setAccessibleName(self.text("queue.sort"))
+        for index in range(self.sort_selector.count()):
+            mode = self.sort_selector.itemData(index)
+            self.sort_selector.setItemText(index, self.text(f"queue.sort_{mode}"))
         self.refresh()
 
     # ----- drawing -------------------------------------------------------------------
+    def _tick_clocks(self) -> None:
+        if self.isVisible():
+            for entry in self.manager.ordered():
+                if entry.status == "running":
+                    self._update_one(entry.job_id)
+
     def _describe(self, index: int, entry: JobEntry) -> str:
         status = self.text(f"queue.status.{entry.status}")
         parts = [status]
@@ -140,23 +169,45 @@ class TasksDialog(QDialog):
             parts.append(self.text("queue.position", position=self.manager.position(entry.job_id)))
         elif entry.status in {"running", "paused", "failed"}:
             parts.append(self.text(f"step.{entry.stage}"))
-            stage_running = entry.states.get(entry.stage) == "running"
-            if entry.status == "running" and stage_running and entry.percent is not None:
+            if entry.percent is not None:
                 parts.append(f"{entry.percent}%")
         if entry.kind == "edit":
             parts.append(self.text("queue.kind_edit"))
         if entry.restored and entry.status == "paused":
             parts.append(self.text("queue.from_last_session"))
-        return f"{index}. {entry.title}\n" + " • ".join(parts)
+        details = step_details(
+            entry.step_progress.steps[entry.stage],
+            entry.states.get(entry.stage, "waiting"),
+            entry.step_progress.clock(),
+            self.text,
+        ).replace("\n", " • ")
+        stamp = created_datetime(entry.created_at)
+        created = stamp.astimezone().strftime("%d/%m/%Y %H:%M:%S") if stamp else "—"
+        return (
+            f"{index}. {entry.title}\n"
+            + " • ".join(parts)
+            + "\n"
+            + details
+            + "\n"
+            + self.text("queue.created", created=created)
+        )
 
     def _style(self, item: QListWidgetItem, entry: JobEntry) -> None:
         item.setForeground(QBrush(QColor(STATUS_COLORS.get(entry.status, "#e5edf7"))))
 
     def refresh(self) -> None:
+        recent = self.sort_selector.currentData() == "recent"
+        self.hint.setText(self.text("queue.hint_recent" if recent else "queue.hint"))
+        self.list.setDragDropMode(
+            QAbstractItemView.DragDropMode.NoDragDrop
+            if recent
+            else QAbstractItemView.DragDropMode.InternalMove
+        )
         selected = self.selected()
         self.list.blockSignals(True)
         self.list.clear()
-        for index, entry in enumerate(self.manager.ordered(), 1):
+        entries = self.manager.newest() if recent else self.manager.ordered()
+        for index, entry in enumerate(entries, 1):
             item = QListWidgetItem(self._describe(index, entry))
             item.setData(Qt.ItemDataRole.UserRole, entry.job_id)
             self._style(item, entry)
@@ -198,9 +249,7 @@ class TasksDialog(QDialog):
         self.view_button.setEnabled(entry is not None)
         self.pause_button.setEnabled(bool(entry and entry.active and not entry.stop_requested))
         self.resume_button.setEnabled(
-            bool(
-                entry and entry.kind == "run" and entry.status in {"paused", "failed", "cancelled"}
-            )
+            bool(entry and entry.status in {"paused", "failed", "cancelled"})
         )
         self.top_button.setEnabled(bool(entry and self.manager.order.index(entry.job_id) > 0))
         self.remove_button.setEnabled(entry is not None)
@@ -217,6 +266,9 @@ class TasksDialog(QDialog):
             self.view_requested.emit(job_id)
 
     def _apply_order(self) -> None:
+        if self.sort_selector.currentData() != "priority":
+            self.refresh()
+            return
         order = [
             self.list.item(row).data(Qt.ItemDataRole.UserRole) for row in range(self.list.count())
         ]

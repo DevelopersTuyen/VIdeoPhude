@@ -30,6 +30,12 @@ def main() -> None:
         write_changed(assets / "bg.png", background.read_bytes())
     elif not (assets / "bg.png").is_file():
         raise SystemExit(f"Missing background image: {background}")
+    # Contact QR must be the original bitmap, never a regenerated approximation.
+    qr = project.parent / "qr.png"
+    if qr.is_file():
+        if QImage(str(qr)).isNull():
+            raise SystemExit(f"Could not read support QR image: {qr}")
+        write_changed(assets / "support-qr.png", qr.read_bytes())
     sizes = (16, 24, 32, 48, 64, 128, 256)
     payloads = []
     for size in sizes:

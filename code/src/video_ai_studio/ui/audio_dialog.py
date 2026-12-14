@@ -8,12 +8,13 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -25,13 +26,15 @@ from PySide6.QtWidgets import (
 
 from video_ai_studio.domain.workflow import AudioOptions, WorkflowError
 from video_ai_studio.licensing.manager import default_manager
+from video_ai_studio.media.audio import validate_music
 from video_ai_studio.providers.speech import VOICES, SpeechSynthesizer
 from video_ai_studio.services.connectivity import network_policy
+from video_ai_studio.ui.background import BrandedDialog
 from video_ai_studio.ui.connectivity import connectivity_monitor
 from video_ai_studio.ui.worker import Worker
 
 
-class AudioOptionsDialog(QDialog):
+class AudioOptionsDialog(BrandedDialog):
     def __init__(
         self,
         root: Path,
@@ -44,6 +47,7 @@ class AudioOptionsDialog(QDialog):
     ):
         super().__init__(parent)
         self.root, self.text, self.speech = root, text, speech
+        self._speakers = options.speakers
         self.authorize = getattr(
             getattr(parent, "_licensing", None), "require_access", default_manager().require_access
         )
@@ -73,6 +77,37 @@ class AudioOptionsDialog(QDialog):
         volume_row.addWidget(self.volume_label)
         form.addRow(text("voice.volume"), volume_row)
         box.addWidget(original)
+        music = QGroupBox(text("music.title"))
+        form = QFormLayout(music)
+        self.music_enabled = QCheckBox(text("music.enable"))
+        self.music_enabled.setChecked(bool(options.music_path))
+        form.addRow(self.music_enabled)
+        self.music_path = QLineEdit(options.music_path)
+        self.music_path.setReadOnly(True)
+        self.music_path.setPlaceholderText(text("music.placeholder"))
+        self.music_browse = QPushButton(text("music.browse"))
+        self.music_remove = QPushButton(text("music.remove"))
+        path_row = QHBoxLayout()
+        for control in (self.music_path, self.music_browse, self.music_remove):
+            path_row.addWidget(control)
+        form.addRow(text("music.file"), path_row)
+        self.music_volume = QSlider(Qt.Orientation.Horizontal)
+        self.music_volume.setRange(0, 100)
+        self.music_volume.setValue(round(options.music_volume * 100))
+        self.music_volume_label = QLabel()
+        music_volume_row = QHBoxLayout()
+        music_volume_row.addWidget(self.music_volume, 1)
+        music_volume_row.addWidget(self.music_volume_label)
+        form.addRow(text("music.volume"), music_volume_row)
+        self.music_loop = QCheckBox(text("music.loop"))
+        self.music_loop.setChecked(options.music_loop)
+        form.addRow(self.music_loop)
+        self.music_listen = QPushButton(text("music.listen"))
+        form.addRow(self.music_listen)
+        music_hint = QLabel(text("music.hint"))
+        music_hint.setWordWrap(True)
+        form.addRow(music_hint)
+        box.addWidget(music)
         narration = QGroupBox(text("voice.narration"))
         form = QFormLayout(narration)
         self.generate = QCheckBox(text("voice.enable"))
@@ -148,14 +183,25 @@ class AudioOptionsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.player = QMediaPlayer(self)
+        self._preview_kind = "voice"
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
         self.player.errorOccurred.connect(
-            lambda *_: self.status.setText(text("voice.error", detail=self.player.errorString()))
+            lambda *_: self.status.setText(
+                text(
+                    "music.error" if self._preview_kind == "music" else "voice.error",
+                    detail=self.player.errorString(),
+                )
+            )
         )
         self.generate.toggled.connect(self._toggle_voice)
         self.mute.toggled.connect(self._refresh)
         self.volume.valueChanged.connect(self._refresh)
+        self.music_enabled.toggled.connect(self._refresh)
+        self.music_volume.valueChanged.connect(self._refresh)
+        self.music_browse.clicked.connect(self._browse_music)
+        self.music_remove.clicked.connect(self._remove_music)
+        self.music_listen.clicked.connect(self._listen_music)
         self.engine.currentIndexChanged.connect(self._refresh)
         self.gender.currentIndexChanged.connect(self._refresh)
         self.language.currentIndexChanged.connect(self._refresh)
@@ -165,6 +211,8 @@ class AudioOptionsDialog(QDialog):
         self._refresh()
 
     def _options(self):
+        if self.music_enabled.isChecked() and not self.music_path.text().strip():
+            raise WorkflowError("music.choose_first")
         return AudioOptions(
             mute_original=self.mute.isChecked(),
             original_volume=self.volume.value() / 100,
@@ -175,7 +223,46 @@ class AudioOptionsDialog(QDialog):
             pitch=self.pitch.value(),
             pause_ms=self.pause.value(),
             allow_online=self.consent.isChecked(),
+            music_path=self.music_path.text().strip() if self.music_enabled.isChecked() else "",
+            music_volume=self.music_volume.value() / 100,
+            music_loop=self.music_loop.isChecked(),
+            speakers=self._speakers,
         )
+
+    def _browse_music(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, self.text("music.browse"), "", self.text("music.filter")
+        )
+        if path:
+            self.music_path.setText(path)
+            self.music_enabled.setChecked(True)
+            self._refresh()
+
+    def _remove_music(self):
+        self.music_path.clear()
+        self.music_enabled.setChecked(False)
+        self._refresh()
+
+    def _listen_music(self):
+        if self._thread or not self.music_enabled.isChecked() or not self.music_path.text():
+            return
+        try:
+            self.authorize()
+        except WorkflowError as error:
+            self.status.setText(self.text(error.key, **error.params))
+            return
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self._preview_kind = "music"
+        path = self.music_path.text()
+
+        def task(report, cancel):
+            self.authorize()
+            source = validate_music(path, cancel)
+            self.authorize()
+            return source
+
+        self._start_preview(task)
 
     def _toggle_voice(self, checked):
         if checked:
@@ -188,6 +275,15 @@ class AudioOptionsDialog(QDialog):
         self.mute.setEnabled(free)
         self.volume.setEnabled(free and not self.mute.isChecked())
         self.volume_label.setText(f"{self.volume.value()}%")
+        music = self.music_enabled.isChecked() and bool(self.music_path.text())
+        self.music_volume_label.setText(f"{self.music_volume.value()}%")
+        for control in (self.music_enabled, self.music_browse, self.music_path):
+            control.setEnabled(free)
+        for control in (self.music_volume, self.music_loop, self.music_listen):
+            control.setEnabled(free and music)
+        self.music_remove.setEnabled(free and bool(self.music_path.text()))
+        if self._preview_kind == "music":
+            self.audio.setVolume(self.music_volume.value() / 100)
         self.generate.setEnabled(free)
         for control in (
             self.engine,
@@ -233,6 +329,8 @@ class AudioOptionsDialog(QDialog):
             self.status.setText(self.text(exc.key, **exc.params))
             return
         self.player.stop()
+        self._preview_kind = "voice"
+        self.audio.setVolume(1.0)
         self.player.setSource(QUrl())
         folder = self.root / "cache" / "voice-preview"
         folder.mkdir(parents=True, exist_ok=True)
@@ -245,6 +343,9 @@ class AudioOptionsDialog(QDialog):
             self.authorize()
             return output
 
+        self._start_preview(task)
+
+    def _start_preview(self, task):
         self._thread = QThread(self)
         self._worker = Worker("voice-preview", 0, task)
         self._worker.moveToThread(self._thread)
@@ -256,7 +357,9 @@ class AudioOptionsDialog(QDialog):
         self._worker.finished.connect(self._worker.deleteLater)
         self._thread.finished.connect(self._finished)
         self._thread.finished.connect(self._thread.deleteLater)
-        self.status.setText(self.text("voice.preview_loading"))
+        self.status.setText(
+            self.text("music.loading" if self._preview_kind == "music" else "voice.preview_loading")
+        )
         self._refresh()
         self._thread.start()
 
@@ -266,9 +369,16 @@ class AudioOptionsDialog(QDialog):
 
     def _ready(self, kind, token, output):
         if not self._pending_close:
+            self.audio.setVolume(
+                self.music_volume.value() / 100 if self._preview_kind == "music" else 1.0
+            )
             self.player.setSource(QUrl.fromLocalFile(str(output)))
             self.player.play()
-            self.status.setText(self.text("voice.preview_ready"))
+            self.status.setText(
+                self.text(
+                    "music.playing" if self._preview_kind == "music" else "voice.preview_ready"
+                )
+            )
 
     def _failed(self, kind, token, error):
         self.status.setText(self.text(error.key, **error.params))

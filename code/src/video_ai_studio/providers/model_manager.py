@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Event
 
 from video_ai_studio.domain.workflow import WorkflowError, check_cancel
-from video_ai_studio.providers.ollama import local_models
+from video_ai_studio.providers.ollama import cuda_toolchain_error, local_models
 from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.storage.config import Settings, parse_settings
 
@@ -31,6 +31,9 @@ def _error(response) -> None:
             detail = response.json().get("error", response.text)
         except (ValueError, AttributeError):
             detail = response.text
+        toolchain = cuda_toolchain_error(str(detail))
+        if toolchain:
+            raise toolchain
         raise WorkflowError("ai.error", detail=str(detail)[:1200])
 
 
@@ -54,10 +57,28 @@ async def _ollama_request(settings, action, name, report, cancel):
                     and "cloud" not in item["name"].lower()
                     and not item.get("remote_host")
                 ]
-                return {
+                result = {
                     "installed": installed,
                     "running": [item["name"] for item in running.json()["models"]],
+                    "running_devices": [
+                        {"name": item["name"], "size_vram": item.get("size_vram")}
+                        for item in running.json()["models"]
+                    ],
                 }
+                # Optional metadata: older/unreachable version endpoints must not
+                # break model inventory. This GET neither starts nor loads a model.
+                try:
+                    version = await client.get(f"{settings.ollama_url}/api/version", timeout=2)
+                    value = version.json().get("version") if version.is_success else None
+                    if (
+                        isinstance(value, str)
+                        and len(value) <= 64
+                        and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.+_-]{0,48}", value)
+                    ):
+                        result["ollama_version"] = value
+                except (httpx.HTTPError, ValueError, AttributeError):
+                    pass
+                return result
             if action == "load":
                 response = await client.post(
                     f"{settings.ollama_url}/api/generate",

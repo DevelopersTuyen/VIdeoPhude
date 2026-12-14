@@ -12,7 +12,7 @@ from PySide6.QtCore import QEvent, QSettings
 from PySide6.QtWidgets import QApplication
 from test_pipeline import StubDownloader, StubTranscriber, StubTranslator
 
-from video_ai_studio.domain.workflow import STEPS, AudioOptions, check_cancel
+from video_ai_studio.domain.workflow import STEPS, AudioOptions, Progress, check_cancel
 from video_ai_studio.services.pipeline import Pipeline
 from video_ai_studio.ui.main_window import MainWindow
 
@@ -149,7 +149,17 @@ def test_draft_history_and_added_caption_survive_reopening(app, window):
     window.editor.setCurrentCell(1, 3)
     window._add_row()
     window.editor.item(2, 3).setText("Dòng mới")
-    window._persist_draft()
+    window.new_task_button.click()
+    assert window.pages.currentWidget() is window.input_page
+    assert window._result is None and window._view_job is None and not window.source_input.text()
+    assert window.navigation.currentRow() == STEPS.index("source")
+    new_task_button = window.new_task_button
+    window.language_selector.setCurrentIndex(window.language_selector.findData("en"))
+    assert window.new_task_button is new_task_button and new_task_button.text() == "New task"
+    assert new_task_button.shortcut().toString() == "Ctrl+N"
+    window.language_selector.setCurrentIndex(window.language_selector.findData("vi"))
+    assert new_task_button.text() == "Tác vụ mới"
+    assert new_task_button.shortcut().toString() == "Ctrl+N"
     window._open_job(directory)
     assert window.editor.rowCount() == 3
     assert window.editor.item(0, 3).text() == "Bản nháp chưa xuất"
@@ -186,6 +196,25 @@ def test_opening_history_discards_a_queued_source_probe(app, window):
     assert window._result.output_dir == directory
     assert window.pages.currentWidget() is window.result_page
     assert window._error is None
+
+
+def test_history_opens_interrupted_edit_with_saved_percent_and_resume(app, window):
+    window.source_input.setText("https://example.com/video.mp4")
+    wait_for(app, lambda: window.start_button.isEnabled())
+    window.embed_checkbox.setChecked(False)
+    window.start_button.click()
+    wait_for(app, lambda: not window._busy and not window._jobs.any_threads())
+    result = window._result
+    window._jobs.max_active = 0
+    job_id = window._jobs.enqueue_edit(result, result.segments)
+    window._jobs._on_progress(job_id, Progress("subtitles", percent=73))
+    window._jobs.cancel(job_id)
+    window._open_job(result.output_dir)
+    assert window._result is None and window._view_job == job_id
+    assert window._jobs.entry(job_id).step_progress.steps["subtitles"].percent == 73
+    assert window.progress_bar.value() == 73
+    assert window.pages.currentWidget() is window.progress_page
+    assert window.retry_job_button.isEnabled()
 
 
 def test_changing_link_discards_an_old_detection(app, window):

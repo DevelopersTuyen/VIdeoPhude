@@ -5,12 +5,15 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
 
+import httpx
 import pytest
 
 from video_ai_studio.domain.workflow import Segment, WorkflowError
-from video_ai_studio.providers.translation import OllamaTranslator
+from video_ai_studio.providers.model_manager import manage_ollama
+from video_ai_studio.providers.translation import OllamaTranslator, server_error
 from video_ai_studio.services.translation import translate_with_checkpoint
 from video_ai_studio.storage.config import Settings
+from video_ai_studio.ui.i18n import translate
 
 
 def rows(count=8):
@@ -18,6 +21,53 @@ def rows(count=8):
         Segment(index, float(index), float(index + 1), f"Source {index}", f"Source {index}")
         for index in range(1, count + 1)
     ]
+
+
+TOOLCHAIN_FAILURE = (
+    "llama-server process has terminated: exit status 0xc0000409: "
+    "The system detected an overrun of a stack-based buffer in this application. "
+    "CUDA error: the provided PTX was compiled with an unsupported toolchain."
+)
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        TOOLCHAIN_FAILURE,
+        "CUDA_ERROR_UNSUPPORTED_PTX_VERSION (222)",
+        "CUDA error: unsupported PTX version",
+        "Server diagnostic: " + "x" * 1300 + TOOLCHAIN_FAILURE,
+    ],
+)
+def test_toolchain_mismatch_has_driver_guidance_and_preserves_bounded_detail(detail):
+    error = server_error(httpx.Response(500, json={"error": detail}))
+    assert error.key == "error.ollama_cuda_toolchain"
+    assert error.params["detail"] == detail[:1200]
+    for language in ("vi", "en"):
+        message = translate(language, error.key).format(**error.params)
+        assert "driver" in message and "Whisper" in message and "Ollama" in message
+
+
+@pytest.mark.integration
+def test_toolchain_mismatch_stops_translation_without_retries_or_device_mutation(tmp_path):
+    with ApiServer(lambda payload: (500, {"error": TOOLCHAIN_FAILURE})) as server:
+        settings = server.settings(tmp_path)
+        with pytest.raises(WorkflowError, match="error.ollama_cuda_toolchain"):
+            OllamaTranslator().translate(rows(), "vi", settings, lambda _: None, Event())
+        assert len(server.requests) == 1
+        assert "num_gpu" not in server.requests[0]["options"]
+        assert settings.device == "cpu" and not (tmp_path / "config.json").exists()
+
+
+@pytest.mark.integration
+def test_load_model_uses_same_toolchain_diagnostic(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "video_ai_studio.providers.model_manager.local_models", lambda *a, **k: ["test-model"]
+    )
+    with ApiServer(lambda payload: (500, {"error": TOOLCHAIN_FAILURE})) as server:
+        with pytest.raises(WorkflowError, match="error.ollama_cuda_toolchain"):
+            manage_ollama(server.settings(tmp_path), "load", "test-model", lambda _: None, Event())
+        assert len(server.requests) == 1 and "prompt" not in server.requests[0]
 
 
 class ApiServer:

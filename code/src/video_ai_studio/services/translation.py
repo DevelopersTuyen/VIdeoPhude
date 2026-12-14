@@ -50,6 +50,7 @@ def translate_with_checkpoint(
     path: Path,
     report: Report,
     cancel: Event,
+    on_batch=None,
 ) -> list[Segment]:
     key = fingerprint(segments, target, settings)
     completed = cached_translations(path, key, segments)
@@ -64,6 +65,10 @@ def translate_with_checkpoint(
             )
         )
     pending = [item for item in segments if item.id not in completed]
+    if on_batch and completed:
+        on_batch(
+            [replace(item, text=completed[item.id]) for item in segments if item.id in completed]
+        )
     for offset in range(0, len(pending), 8):
         check_cancel(cancel)
         batch = pending[offset : offset + 8]
@@ -87,6 +92,8 @@ def translate_with_checkpoint(
             completed[item.id] = item.text
         # Commit successful work even if Stop arrived just after this request completed.
         write_json(path, {"version": 1, "fingerprint": key, "translations": completed})
+        if on_batch:
+            on_batch([replace(item, text=completed[item.id]) for item in batch])
         report(
             Progress(
                 "translate",

@@ -17,7 +17,7 @@ def main():
     copyfile(Path(__file__).resolve().parents[1] / "portable-readme.txt", target / "README.txt")
     notices = [
         "Third-party notices for the verified Video.O.T runtime and build environment.",
-        "This list includes development tools. AI model weights are not included in the portable build.",
+        "This list includes development tools. The small PP-OCRv4 text detector is bundled; LLM and Whisper weights are not included.",
     ]
     for distribution in sorted(
         distributions(), key=lambda item: item.metadata.get("Name", "").lower()

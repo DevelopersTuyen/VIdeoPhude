@@ -1,7 +1,31 @@
 # Quản lý Key — ứng dụng riêng cho chủ sở hữu
 
-Phiên bản 1.1.2: nền từ `bg.png` giống ứng dụng Video.O.T, phủ kín giữ tỉ lệ, bảng bán trong suốt;
-hộp thoại và lịch giữ nền tối đặc để dễ đọc. Gen Key và kết nối Google giữ hành vi của 1.1.1.
+Phiên bản **1.2.0**: thêm Key dùng thử chung không giới hạn số máy, hết hạn theo ngày do bạn chọn.
+Key trả phí vẫn chỉ một máy. Giữ nền ảnh, lịch chọn ngày, Gen Key và cấu hình kết nối cũ.
+
+## Tạo một Key thử cho cả nhóm khách
+
+1. Mở **Cài đặt kết nối → Sao chép Code.gs mới**. Dán thay mã trong Apps Script của bảng đang dùng.
+2. Trong Apps Script chọn **Triển khai → Quản lý các tùy chọn triển khai → bút chì → Phiên bản mới → Triển khai**
+   trên Web App hiện có để giữ URL `/exec`. Giữ nguyên Script Properties, khóa ký, ADMIN_SECRET và quyền truy cập.
+3. Quay lại app, bấm **Tải lại**. Server cần `admin_api_version = 4`; app chặn Lưu Key thử nếu server còn cũ.
+4. **Tạo Key** → tích **Key dùng thử chung • Không giới hạn số máy**.
+5. Tên có thể đặt cho cả nhóm, ví dụ `Dùng thử khách tháng 12`. Chọn ngày bắt đầu và ngày kết thúc,
+   bấm **Gen Key ngẫu nhiên → Lưu lên Sheets**. Gửi cùng Key đó cho nhóm khách dùng thử.
+
+Tất cả máy dùng cùng ngày hết hạn, không tính lại thời gian khi cài lại hoặc đổi máy. Key thử không có
+tùy chọn vĩnh viễn. Có thể gia hạn ngày kết thúc, Khóa hoặc Thu hồi toàn bộ Key như bình thường;
+giấy phép offline đã cấp còn hiệu lực tới hạn của nó, luôn không vượt ngày hết hạn của Key.
+Khách dùng Video.O.T 0.5.2 hiện có, không phải cài bản riêng cho dùng thử.
+
+Bảng A–I giữ nguyên; cột E có dạng `Dùng thử chung · 7 ngày`, G không bị thay bằng mã của một khách.
+App hiển thị `Không giới hạn máy` ở cột Thiết bị. Tab ẩn `_TrialBindings` giữ chứng thực từng máy;
+không xóa tab này hoặc `_LicenseBindings`. Không cần bấm Đặt lại thiết bị với Key thử chung.
+Key đã cấp giữ nguyên loại; tạo Key mới nếu muốn đổi giữa một máy và dùng thử chung.
+
+Kiểm chứng: 351 test Python (cả sản phẩm và quản lý) + 37 test API mô phỏng; có thử cùng một Key trên
+45 thiết bị và kiểm tra token bằng client hiện tại. Không tự tạo/sửa Key khách trên Google khi kiểm thử.
+Lần kiểm tra read-only gần nhất: máy chủ thực đang API v3, **cần cập nhật Code.gs và triển0000 khai phiên bản mới**.
 
 Ứng dụng Windows xem và sửa bảng Google Sheets đang dùng cho Video.O.T.
 Chạy trên máy của bạn, không yêu cầu Key của ứng dụng khách, không cần cài model AI.

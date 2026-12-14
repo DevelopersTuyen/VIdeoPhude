@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from video_ai_studio.domain.workflow import JobResult, Options, VideoInfo
 from video_ai_studio.services.publishing import (
+    PLATFORM_HOME_URLS,
     PLATFORM_URLS,
     PostDraft,
     draft_path,
@@ -196,5 +197,22 @@ def test_dialog_without_video_disables_actions(app):
         assert not dialog.copy_button.isEnabled()
         dialog._open_page()
         assert opened == []
+        assert dialog.open_platform_button.isEnabled()
+        for platform, url in PLATFORM_HOME_URLS.items():
+            dialog.platform_selector.setCurrentIndex(dialog.platform_selector.findData(platform))
+            dialog.open_platform_button.click()
+            assert opened[-1].toString() == url
+        from video_ai_studio.services.connectivity import network_policy
+
+        network_policy().set_mode("offline")
+        dialog._refresh_network()
+        assert not dialog.open_platform_button.isEnabled()
+        previous = len(opened)
+        dialog._open_platform()
+        assert len(opened) == previous
+        button = dialog.open_platform_button
+        dialog._text = lambda key, **params: translate("en", key).format(**params)
+        dialog.retranslate()
+        assert dialog.open_platform_button is button and button.text() == "Open platform"
     finally:
         dialog.deleteLater()

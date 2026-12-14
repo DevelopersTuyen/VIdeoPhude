@@ -1,8 +1,8 @@
 """Automatic processing with checkpoints, timings, and revision-safe subtitle edits."""
 
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Event
 from time import perf_counter, time_ns
 from uuid import uuid4
@@ -17,7 +17,9 @@ from video_ai_studio.domain.workflow import (
     check_cancel,
 )
 from video_ai_studio.licensing.manager import default_manager
-from video_ai_studio.media.audio import build_narration, export_audio
+from video_ai_studio.media.audio import build_narration, export_audio, validate_music
+from video_ai_studio.media.clips import clip_segments, frame_size, render_clip
+from video_ai_studio.media.probe import media_duration
 from video_ai_studio.media.subtitles import (
     burn_subtitles,
     ffmpeg_executable,
@@ -30,12 +32,17 @@ from video_ai_studio.providers.downloader import YtDlpDownloader
 from video_ai_studio.providers.speech import SpeechSynthesizer
 from video_ai_studio.providers.translation import OllamaTranslator
 from video_ai_studio.services.connectivity import network_policy
+from video_ai_studio.services.content import transcript_text
+from video_ai_studio.services.export_checkpoint import long_export, render_checkpointed
+from video_ai_studio.services.export_workspace import ExportWorkspace
 from video_ai_studio.services.job_queue import stage_slot
+from video_ai_studio.services.progress import StepTracker
 from video_ai_studio.services.translation import (
     cached_translations,
     fingerprint,
     translate_with_checkpoint,
 )
+from video_ai_studio.services.translation_speech import TranslationSpeech
 from video_ai_studio.storage.config import load_settings
 from video_ai_studio.storage.jobs import load_job, read_segments, write_json, write_manifest
 
@@ -66,25 +73,34 @@ class Pipeline:
         cancel: Event,
         resume_dir: Path | None = None,
     ) -> JobResult:
+        options_started = perf_counter()
         self.authorize()
         options.validate()
+        if options.audio.music_path and options.mode != "download":
+            validate_music(options.audio.music_path, cancel)
         settings = load_settings(self.root)
         if options.ollama_model:
             settings = replace(settings, ollama_model=options.ollama_model)
-        if (
-            options.audio.generate_voice
-            and options.audio.engine == "edge"
-            and options.mode != "download"
-        ):
-            network_policy().require_internet()
         check_cancel(cancel)
         self.last_job_dir = None
         if options.audio.generate_voice and options.mode == "translate":
             # Detect a missing offline voice before download, ASR or translation work.
             self.speech.voice(options.target_language, options.audio, cancel)
         previous = load_job(resume_dir) if resume_dir else None
-        if previous and (previous.info != info or previous.options != options):
-            previous = None
+        if previous:
+            previous_info = previous.info
+            if previous_info.media_kind == info.media_kind == "album":
+                # The public page duration is approximate; completed albums store decoded duration.
+                previous_info = replace(previous_info, duration=info.duration)
+            if previous_info != info or previous.options != options:
+                previous = None
+        if (
+            options.audio.generate_voice
+            and options.audio.engine == "edge"
+            and options.mode != "download"
+            and previous is None
+        ):
+            network_policy().require_internet()
         cached_source = (
             previous and previous.video_path.is_file() and previous.video_path.stat().st_size
         )
@@ -106,7 +122,11 @@ class Pipeline:
                 pass
         if options.mode != "download":
             if transcript is None:
-                self.transcriber.prepare()
+                prepare_device = getattr(self.transcriber, "prepare_device", None)
+                if prepare_device is not None:
+                    prepare_device(settings, cancel)
+                else:
+                    self.transcriber.prepare()
             if options.embed_subtitles or options.audio.changed:
                 ffmpeg_executable()
         if previous and transcript and translated is None and options.mode == "translate":
@@ -124,15 +144,16 @@ class Pipeline:
         directory = previous.output_dir if previous else settings.output_dir / uuid4().hex
         directory.mkdir(parents=True, exist_ok=previous is not None)
         result = previous or JobResult(info, options, directory, directory / "source")
+        result.timings["options"] = round(perf_counter() - options_started, 3)
         self.last_job_dir = directory
 
-        def execute(stage, message, operation):
+        def execute(stage, message, operation, *, reserve=True):
             self.authorize()
             result.stage = stage
             write_manifest(result, "running")
             report(Progress(stage, message=message))
             # In the background queue, wait for this stage's shared resource first.
-            with stage_slot(stage, cancel, report):
+            with stage_slot(stage, cancel, report) if reserve else nullcontext():
                 start = perf_counter()
                 value = operation()
             self.authorize()
@@ -153,11 +174,15 @@ class Pipeline:
                     ),
                 )
             check_cancel(cancel)
+            if result.info.media_kind == "album":
+                result.info = replace(result.info, duration=media_duration(result.video_path))
             write_manifest(result, "running")
             if options.mode == "download":
                 for stage in ("transcribe", "translate", "subtitles"):
                     report(Progress(stage, "skipped"))
                 result.stage = "complete"
+                if options.clip.changed or options.overlay.enabled:
+                    result = self.save_edits(result, [], report, cancel)
                 write_manifest(result, "completed")
                 return result
             if transcript is not None:
@@ -167,8 +192,19 @@ class Pipeline:
                 result.segments, result.source_language = execute(
                     "transcribe",
                     "progress.transcribe",
-                    lambda: self.transcriber.transcribe(
-                        result.video_path, options, settings, report, cancel
+                    lambda: (
+                        self.transcriber.transcribe_with_checkpoint(
+                            result.video_path,
+                            options,
+                            settings,
+                            report,
+                            cancel,
+                            directory / "transcript-progress.json",
+                        )
+                        if hasattr(self.transcriber, "transcribe_with_checkpoint")
+                        else self.transcriber.transcribe(
+                            result.video_path, options, settings, report, cancel
+                        )
                     ),
                 )
                 if not result.segments:
@@ -184,18 +220,8 @@ class Pipeline:
                     result.segments = execute(
                         "translate",
                         "progress.translate",
-                        lambda: translate_with_checkpoint(
-                            result.segments,
-                            options.target_language,
-                            settings,
-                            self.translator,
-                            directory / "translation-progress.json",
-                            report,
-                            cancel,
-                        ),
-                    )
-                    write_json(
-                        directory / "translated.json", [asdict(item) for item in result.segments]
+                        lambda: self._translate(result, settings, report, cancel),
+                        reserve=False,
                     )
             else:
                 report(Progress("translate", "skipped"))
@@ -203,11 +229,8 @@ class Pipeline:
             result.stage = "subtitles"
             write_manifest(result, "running")
             report(Progress("subtitles", message="progress.subtitles"))
-            start = perf_counter()
             result = self.save_edits(result, result.segments, report, cancel)
-            result.timings["subtitles"] = round(perf_counter() - start, 3)
             write_manifest(result, "completed")
-            report(Progress("subtitles", "done", 100, "progress.subtitles"))
             return result
         except Exception as exc:
             try:
@@ -223,20 +246,85 @@ class Pipeline:
                 pass
             raise
 
+    def _translate(self, result, settings, report, cancel):
+        options = result.options
+        path = result.output_dir / "translation-progress.json"
+
+        def translate(progress, on_batch=None):
+            # Waiting for the speech cache must not keep Ollama reserved for this job.
+            with stage_slot("translate", cancel, progress):
+                return translate_with_checkpoint(
+                    result.segments,
+                    options.target_language,
+                    settings,
+                    self.translator,
+                    path,
+                    progress,
+                    cancel,
+                    on_batch=on_batch,
+                )
+
+        if options.audio.generate_voice:
+            export_segments = (
+                clip_segments(result.segments, options.clip, media_duration(result.video_path))
+                if options.clip.changed
+                else result.segments
+            )
+            with TranslationSpeech(
+                export_segments,
+                options.target_language,
+                options.audio,
+                self.speech,
+                self.root / "cache" / "speech",
+                report,
+                cancel,
+            ) as voices:
+                segments = translate(voices.relay, voices.add)
+                write_json(
+                    result.output_dir / "translated.json", [asdict(item) for item in segments]
+                )
+                voices.finish()
+        else:
+            segments = translate(report)
+            write_json(result.output_dir / "translated.json", [asdict(item) for item in segments])
+        return segments
+
     def save_edits(
         self, result: JobResult, segments: list[Segment], report: Report, cancel: Event
     ) -> JobResult:
+        emit = report
+        tracker = StepTracker()
+
+        def report(event):
+            tracker.observe(event)
+            if event.percent is not None:
+                event = replace(event, percent=tracker.steps[event.stage].percent)
+            emit(event)
+
+        report(Progress("subtitles", message="progress.saving"))
         self.authorize()
         check_cancel(cancel)
         result.options.validate()
-        if result.options.audio.generate_voice and result.options.audio.engine == "edge":
-            network_policy().require_internet()
+        if result.options.mode == "download":
+            updated = self._save_download_clip(result, report, cancel)
+            updated.timings["subtitles"] = round(
+                tracker.steps["subtitles"].elapsed(tracker.clock()), 3
+            )
+            write_manifest(updated, "completed")
+            return updated
+        if result.options.audio.music_path:
+            validate_music(result.options.audio.music_path, cancel)
         if len({item.id for item in segments}) != len(segments):
             raise WorkflowError("error.options")
-        srt = render_srt(segments)
+        export_segments = (
+            clip_segments(segments, result.options.clip, media_duration(result.video_path))
+            if result.options.clip.changed
+            else segments
+        )
+        srt = render_srt(export_segments)
         revisions = result.output_dir / "revisions"
         revisions.mkdir(exist_ok=True)
-        revision = revisions / str(time_ns())
+        revision = revisions / f"{time_ns()}-{uuid4().hex[:8]}"
         updated = replace(
             result,
             segments=list(segments),
@@ -245,67 +333,232 @@ class Pipeline:
             export_path=None,
             narration_path=None,
             stage="complete",
+            timings=dict(result.timings),
         )
-        with TemporaryDirectory(prefix=".edit-", dir=result.output_dir) as temporary:
-            staging = Path(temporary)
+        with ExportWorkspace(result, segments) as workspace:
+            staging = workspace.path
             staged_srt = staging / "subtitles.srt"
             staged_srt.write_text(srt, encoding="utf-8")
             write_json(staging / "segments.json", [asdict(item) for item in segments])
-            language = (
-                result.options.target_language
-                if result.options.mode == "translate"
-                else result.source_language
+            (staging / "transcript.txt").write_text(
+                transcript_text(export_segments), encoding="utf8"
             )
-            narration = None
-            if result.options.audio.generate_voice:
-                narration = staging / "narration.wav"
-                with stage_slot("narration", cancel, report, "subtitles"):
-                    build_narration(
+            report(Progress("subtitles", percent=5))
+            if long_export(result):
+                render_checkpointed(
+                    result,
+                    segments,
+                    workspace,
+                    self.speech,
+                    self.root / "cache" / "speech",
+                    report,
+                    cancel,
+                )
+                updated.export_path = revision / "subtitled.mp4"
+                if result.options.audio.generate_voice:
+                    updated.narration_path = revision / "narration.wav"
+            else:
+                self._render_short(
+                    result, export_segments, updated, revision, workspace, report, cancel
+                )
+            self._export_album_images(result, workspace, cancel, report)
+            check_cancel(cancel)
+            # Rename inside the same job tree; the manifest is committed only after all files exist.
+            self.authorize()
+            workspace.commit(revision)
+        updated.timings["subtitles"] = round(tracker.steps["subtitles"].elapsed(tracker.clock()), 3)
+        write_manifest(updated, "completed")
+        workspace.cleanup()
+        report(Progress("subtitles", "done", 100, "progress.subtitles"))
+        return updated
+
+    def _render_short(self, result, export_segments, updated, revision, workspace, report, cancel):
+        staging = workspace.path
+        staged_srt = staging / "subtitles.srt"
+        if workspace.valid("subtitled.mp4"):
+            updated.export_path = revision / "subtitled.mp4"
+            if result.options.audio.generate_voice and workspace.valid("narration.wav"):
+                updated.narration_path = revision / "narration.wav"
+            report(Progress("subtitles", percent=99, message="checkpoint.export_ready"))
+            return
+        count = sum(
+            (
+                result.options.audio.generate_voice,
+                result.options.embed_subtitles,
+                result.options.audio.changed,
+                result.options.clip.changed or result.options.overlay.enabled,
+            )
+        )
+        completed = 0
+
+        def phase_report(event):
+            if event.percent is None:
+                report(event)
+                return
+            value = event.percent / 100
+            percent = 5 + int(94 * (completed + value) / max(1, count))
+            report(replace(event, percent=min(99, percent)))
+
+        def phase_percent(percent):
+            phase_report(Progress("subtitles", percent=percent))
+
+        language = (
+            result.options.target_language
+            if result.options.mode == "translate"
+            else result.source_language
+        )
+        source = result.video_path
+        if result.options.clip.changed or result.options.overlay.enabled:
+            source = staging / "clipped.mp4"
+            report(Progress("subtitles", message="clip.rendering"))
+            with stage_slot("export", cancel, phase_report, "subtitles"):
+                if not workspace.valid("clipped.mp4"):
+                    render_clip(
                         result.video_path,
-                        segments,
+                        result.options.clip,
+                        source,
+                        cancel,
+                        phase_percent,
+                        **(
+                            {"overlay": result.options.overlay}
+                            if result.options.overlay.enabled
+                            else {}
+                        ),
+                    )
+                    workspace.mark("clipped.mp4")
+            completed += 1
+            phase_percent(0)
+            if not result.options.embed_subtitles and not result.options.audio.changed:
+                source.rename(staging / "subtitled.mp4")
+                workspace.mark("subtitled.mp4")
+                source = staging / "subtitled.mp4"
+                updated.export_path = revision / "subtitled.mp4"
+        narration = None
+        if result.options.audio.generate_voice:
+            narration = staging / "narration.wav"
+            with stage_slot("narration", cancel, phase_report, "subtitles"):
+                if not workspace.valid("narration.wav"):
+                    build_narration(
+                        source,
+                        export_segments,
                         language,
                         result.options.audio,
                         self.speech,
                         narration,
                         self.root / "cache" / "speech",
+                        phase_report,
+                        cancel,
+                    )
+                    workspace.mark("narration.wav")
+                    workspace.mark("voice-alignment.json")
+                else:
+                    report(Progress("subtitles", message="checkpoint.voice_ready"))
+            updated.narration_path = revision / "narration.wav"
+            completed += 1
+            phase_percent(0)
+        picture = source
+        # FFmpeg burn/mux/mix saturates the CPU: one job exports at a time.
+        with stage_slot("export", cancel, phase_report, "subtitles"):
+            if result.options.embed_subtitles:
+                report(Progress("subtitles", message="progress.export"))
+                picture = staging / (
+                    "picture.mp4" if result.options.audio.changed else "subtitled.mp4"
+                )
+                if workspace.valid(picture.name):
+                    report(Progress("subtitles", message="checkpoint.picture_ready"))
+                elif result.options.subtitle_style in {"burn", "overlay"}:
+                    burn_subtitles(
+                        source,
+                        export_segments,
+                        picture,
+                        cancel,
+                        result.options.subtitle_style,
+                        result.options.appearance,
+                        on_progress=phase_percent,
+                        **(
+                            {"final_size": frame_size(result.options.clip)}
+                            if result.options.clip.aspect != "original"
+                            else {}
+                        ),
+                    )
+                else:
+                    mux_subtitles(
+                        source,
+                        staged_srt,
+                        picture,
+                        language,
+                        cancel,
+                        on_progress=phase_percent,
+                    )
+                workspace.mark(picture.name)
+                updated.export_path = revision / "subtitled.mp4"
+                completed += 1
+                phase_percent(0)
+            if result.options.audio.changed:
+                report(Progress("subtitles", message="voice.mixing"))
+                export_audio(
+                    picture,
+                    narration,
+                    staging / "subtitled.mp4",
+                    result.options.audio,
+                    cancel,
+                    on_progress=phase_percent,
+                )
+                workspace.mark("subtitled.mp4")
+                updated.export_path = revision / "subtitled.mp4"
+                completed += 1
+                phase_percent(0)
+
+    def _save_download_clip(self, result, report, cancel):
+        updated = replace(result, export_path=None, stage="complete", timings=dict(result.timings))
+        if result.options.clip.changed or result.options.overlay.enabled:
+            revisions = result.output_dir / "revisions"
+            revisions.mkdir(exist_ok=True)
+            revision = revisions / f"{time_ns()}-{uuid4().hex[:8]}"
+            with ExportWorkspace(result, []) as workspace:
+                if long_export(result):
+                    render_checkpointed(
+                        result,
+                        [],
+                        workspace,
+                        self.speech,
+                        self.root / "cache" / "speech",
                         report,
                         cancel,
                     )
-                updated.narration_path = revision / "narration.wav"
-            picture = result.video_path
-            # FFmpeg burn/mux/mix saturates the CPU: one job exports at a time.
-            with stage_slot("export", cancel, report, "subtitles"):
-                if result.options.embed_subtitles:
-                    report(Progress("subtitles", message="progress.export"))
-                    picture = staging / (
-                        "picture.mp4" if result.options.audio.changed else "subtitled.mp4"
-                    )
-                    if result.options.subtitle_style in {"burn", "overlay"}:
-                        burn_subtitles(
+                elif not workspace.valid("subtitled.mp4"):
+                    with stage_slot("export", cancel, report, "subtitles"):
+                        render_clip(
                             result.video_path,
-                            segments,
-                            picture,
+                            result.options.clip,
+                            workspace.artifact("subtitled.mp4"),
                             cancel,
-                            result.options.subtitle_style,
+                            lambda value: report(
+                                Progress(
+                                    "subtitles", percent=min(99, value), message="clip.rendering"
+                                )
+                            ),
+                            **(
+                                {"overlay": result.options.overlay}
+                                if result.options.overlay.enabled
+                                else {}
+                            ),
                         )
-                    else:
-                        mux_subtitles(result.video_path, staged_srt, picture, language, cancel)
-                    updated.export_path = revision / "subtitled.mp4"
-                if result.options.audio.changed:
-                    report(Progress("subtitles", message="voice.mixing"))
-                    export_audio(
-                        picture,
-                        narration,
-                        staging / "subtitled.mp4",
-                        result.options.audio,
-                        cancel,
-                    )
-                    if picture.parent == staging:
-                        picture.unlink()
-                    updated.export_path = revision / "subtitled.mp4"
-            check_cancel(cancel)
-            # Rename inside the same job tree; the manifest is committed only after all files exist.
-            self.authorize()
-            staging.rename(revision)
+                    workspace.mark("subtitled.mp4")
+                self._export_album_images(result, workspace, cancel, report)
+                check_cancel(cancel)
+                self.authorize()
+                workspace.commit(revision)
+            updated.export_path = revision / "subtitled.mp4"
         write_manifest(updated, "completed")
+        if result.options.clip.changed or result.options.overlay.enabled:
+            workspace.cleanup()
+        report(Progress("subtitles", "done", 100, "clip.rendering"))
         return updated
+
+    @staticmethod
+    def _export_album_images(result, workspace, cancel, report):
+        if result.info.media_kind == "album" and result.options.overlay.enabled:
+            from video_ai_studio.services.album_overlay import export_album_images
+
+            export_album_images(result, workspace, cancel, report)

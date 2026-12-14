@@ -21,6 +21,7 @@ from video_ai_studio.domain.workflow import (
     WorkflowError,
     check_cancel,
 )
+from video_ai_studio.media.probe import media_duration
 from video_ai_studio.media.subtitles import _run_export, ffmpeg_executable
 from video_ai_studio.providers.speech import SAMPLE_RATE, SpeechSynthesizer, read_pcm
 from video_ai_studio.services.connectivity import network_policy
@@ -74,7 +75,16 @@ def _cached_samples(path: Path):
 
 
 def _prefetch(
-    groups, keys, language, options, speech, cache, report, cancel, skip=frozenset()
+    groups,
+    keys,
+    language,
+    options,
+    speech,
+    cache,
+    report,
+    cancel,
+    skip=frozenset(),
+    group_options=None,
 ) -> None:
     """Synthesize every uncached group before assembly, a few at a time for Edge.
 
@@ -83,12 +93,17 @@ def _prefetch(
     Groups in `skip` have nothing pronounceable and stay silent.
     """
     total = len(groups)
+    by_key = {}
+    for index, key in enumerate(keys):
+        if index not in skip:
+            by_key.setdefault(key, []).append(index)
+    # Identical text/voice/options need one request, even when several cues repeat it.
     missing = [
-        i
-        for i, key in enumerate(keys)
-        if i not in skip and _cached_samples(cache / f"{key}.wav") is None
+        indices[0]
+        for key, indices in by_key.items()
+        if _cached_samples(cache / f"{key}.wav") is None
     ]
-    done = total - len(missing)
+    done = total - sum(len(by_key[keys[index]]) for index in missing)
     if not missing:
         return
     stop = Event()
@@ -110,7 +125,8 @@ def _prefetch(
         key, cue = keys[index], groups[index]
         temporary = cache / f".{key}-{uuid4().hex}.wav"
         try:
-            speech.synthesize(cue.text, language, options, temporary, stop, report=events.put)
+            selected = group_options[index] if group_options is not None else options
+            speech.synthesize(cue.text, language, selected, temporary, stop, report=events.put)
             if _cached_samples(temporary) is None:
                 raise WorkflowError("voice.empty")
             temporary.replace(cache / f"{key}.wav")
@@ -148,7 +164,7 @@ def _prefetch(
                         for other in pending:
                             other.cancel()
                     continue
-                done += 1
+                done += len(by_key[keys[index]])
                 progress()
         drain()
     check_cancel(cancel)
@@ -168,22 +184,14 @@ def _prefetch(
         network_policy().require_internet()
 
 
-def media_duration(path: Path) -> float:
-    with av.open(str(path)) as media:
-        if media.duration:
-            return media.duration / av.time_base
-        stream = media.streams.video[0]
-        if stream.duration and stream.time_base:
-            return float(stream.duration * stream.time_base)
-    raise WorkflowError("voice.duration")
-
-
 def _groups(segments: list[Segment]) -> list[Segment]:
     groups = []
     for cue in sorted(segments, key=lambda s: (s.start, s.end)):
         cue.validate(cue.id)
         if groups and cue.start < groups[-1].end - 0.001:
             previous = groups[-1]
+            if previous.speaker != cue.speaker:
+                raise WorkflowError("speakers.overlap", row=cue.id)
             groups[-1] = replace(
                 previous, end=max(previous.end, cue.end), text=f"{previous.text} {cue.text}"
             )
@@ -201,6 +209,31 @@ def _tempo(factor: float) -> str:
     return ",".join(filters)
 
 
+def _prepare_speech(groups, language, options, speech, cache, cancel):
+    selected_options = [options.for_speaker(cue.speaker) for cue in groups]
+    voices = {}
+    for cue, selected in zip(groups, selected_options, strict=True):
+        if cue.speaker not in voices:
+            voices[cue.speaker] = speech.voice(language, selected, cancel)
+    cache.mkdir(parents=True, exist_ok=True)
+    groups = [replace(cue, text=speakable(cue.text, language)) for cue in groups]
+    skip = frozenset(index for index, cue in enumerate(groups) if not cue.text)
+    keys = [
+        _speech_key(cue, voices[cue.speaker], language, selected)
+        for cue, selected in zip(groups, selected_options, strict=True)
+    ]
+    return groups, keys, skip, selected_options, voices
+
+
+def prefetch_narration(segments, language, options, speech, cache, report, cancel):
+    """Cache complete translated groups using the exact final-export speech keys."""
+    options.validate()
+    groups, keys, skip, selected, _ = _prepare_speech(
+        _groups(segments), language, options, speech, cache, cancel
+    )
+    _prefetch(groups, keys, language, options, speech, cache, report, cancel, skip, selected)
+
+
 def build_narration(
     video: Path,
     segments: list[Segment],
@@ -211,24 +244,38 @@ def build_narration(
     cache: Path,
     report,
     cancel: Event,
+    duration_override=None,
 ) -> None:
     options.validate()
-    duration = media_duration(video)
+    duration = media_duration(video) if duration_override is None else duration_override
     groups = _groups(segments)
     if not groups:
         raise WorkflowError("voice.empty")
     for cue in groups:
         if cue.start >= duration or cue.end > duration + 0.1:
             raise WorkflowError("voice.outside", row=cue.id)
-    voice = speech.voice(language, options, cancel)
-    cache.mkdir(parents=True, exist_ok=True)
-    # Speak only what the voice can pronounce; unpronounceable groups stay silent.
-    groups = [replace(cue, text=speakable(cue.text, language)) for cue in groups]
-    skip = frozenset(index for index, cue in enumerate(groups) if not cue.text)
+    groups, keys, skip, selected_options, voices = _prepare_speech(
+        groups, language, options, speech, cache, cancel
+    )
     if len(skip) == len(groups):
         raise WorkflowError("voice.empty")
-    keys = [_speech_key(cue, voice, language, options) for cue in groups]
-    _prefetch(groups, keys, language, options, speech, cache, report, cancel, skip)
+    _prefetch(
+        groups,
+        keys,
+        language,
+        options,
+        speech,
+        cache,
+        lambda event: report(
+            replace(
+                event,
+                percent=None if event.percent is None else event.percent * 70 // 100,
+            )
+        ),
+        cancel,
+        skip,
+        selected_options,
+    )
     total_frames = round(duration * SAMPLE_RATE)
     alignment = []
     zeroes = b"\0\0" * SAMPLE_RATE
@@ -262,11 +309,11 @@ def build_narration(
                         speech.synthesize(
                             cue.text,
                             language,
-                            options,
+                            selected_options[index],
                             temporary,
                             cancel,
                             report=lambda event: report(
-                                replace(event, percent=round(index * 100 / len(groups)))
+                                replace(event, percent=70 + index * 30 // len(groups))
                             ),
                         )
                     except WorkflowError as error:
@@ -337,12 +384,27 @@ def build_narration(
                     "speech_seconds": len(samples) / SAMPLE_RATE,
                     "raw_seconds": raw_frames / SAMPLE_RATE,
                     "tempo": factor,
+                    "speaker": cue.speaker,
+                    "voice": voices[cue.speaker],
                 }
+            )
+            report(
+                Progress(
+                    "subtitles",
+                    percent=70 + (index + 1) * 30 // len(groups),
+                    message="voice.aligning",
+                    params={"count": index + 1, "total": len(groups)},
+                )
             )
         silence(max(0, total_frames - cursor))
     write_json(
         output.with_name("voice-alignment.json"),
-        {"voice": voice, "sample_rate": SAMPLE_RATE, "groups": alignment},
+        {
+            "voice": voices.get("", next(iter(voices.values()))),
+            "voices": voices,
+            "sample_rate": SAMPLE_RATE,
+            "groups": alignment,
+        },
     )
     fast = sum(item.get("tempo", 1) > 1.5 for item in alignment)
     if fast:
@@ -351,8 +413,33 @@ def build_narration(
         report(Progress("subtitles", message="voice.skipped", params={"count": len(skip)}))
 
 
+def validate_music(path: str, cancel: Event) -> Path:
+    check_cancel(cancel)
+    if path.startswith(("http://", "https://", "\\\\", "//")):
+        raise WorkflowError("music.local_only")
+    source = Path(path).expanduser()
+    if not source.is_file():
+        raise WorkflowError("music.missing", name=source.name)
+    try:
+        with av.open(str(source), options={"protocol_whitelist": "file,pipe,crypto"}) as media:
+            if not media.streams.audio:
+                raise ValueError("No audio stream")
+            frame = next(media.decode(audio=0), None)
+            if frame is None or frame.samples == 0:
+                raise ValueError("Empty music stream")
+    except (OSError, ValueError, av.error.FFmpegError) as error:
+        raise WorkflowError("music.invalid", name=source.name) from error
+    check_cancel(cancel)
+    return source.resolve()
+
+
 def export_audio(
-    video: Path, narration: Path | None, output: Path, options: AudioOptions, cancel: Event
+    video: Path,
+    narration: Path | None,
+    output: Path,
+    options: AudioOptions,
+    cancel: Event,
+    on_progress=None,
 ) -> None:
     check_cancel(cancel)
     options.validate()
@@ -376,6 +463,13 @@ def export_audio(
     ]
     if narration:
         command += ["-i", str(narration)]
+    music_index = None
+    if options.music_path:
+        music = validate_music(options.music_path, cancel)
+        music_index = 2 if narration else 1
+        if options.music_loop:
+            command += ["-stream_loop", "-1"]
+        command += ["-protocol_whitelist", "file,pipe,crypto", "-i", str(music)]
     command += ["-map", "0:v:0"]
     for index in subtitle_indices:
         command += ["-map", f"0:{index}"]
@@ -395,7 +489,38 @@ def export_audio(
             "-pix_fmt",
             "yuv420p",
         ]
-    if narration:
+    if music_index is not None:
+        duration = media_duration(video)
+        inputs = []
+        if has_audio and not options.mute_original and options.original_volume > 0:
+            inputs.append((0, options.original_volume))
+        if narration:
+            inputs.append((1, 1.0))
+        inputs.append((music_index, options.music_volume))
+        filters, labels = [], []
+        for index, (source_index, volume) in enumerate(inputs):
+            label = f"music_mix_{index}"
+            filters.append(
+                f"[{source_index}:a:0]aresample=48000,aformat=channel_layouts=stereo,"
+                f"volume={volume:.6f}[{label}]"
+            )
+            labels.append(f"[{label}]")
+        mix = "".join(labels)
+        if len(labels) > 1:
+            mix += f"amix=inputs={len(labels)}:duration=longest:dropout_transition=0:normalize=0,"
+        mix += f"apad,atrim=duration={duration:.6f},alimiter=limit=0.95:level=0[music_output]"
+        filters.append(mix)
+        command += [
+            "-filter_complex",
+            ";".join(filters),
+            "-map",
+            "[music_output]",
+            "-c:a",
+            "aac",
+            "-t",
+            f"{duration:.6f}",
+        ]
+    elif narration:
         if options.mute_original or not has_audio or options.original_volume == 0:
             command += ["-map", "1:a:0"]
         else:
@@ -411,4 +536,4 @@ def export_audio(
     else:
         command += ["-map", "0:a:0", "-af", f"volume={options.original_volume:.6f}", "-c:a", "aac"]
     command += ["-movflags", "+faststart", str(output)]
-    _run_export(command, output, cancel)
+    _run_export(command, output, cancel, on_progress=on_progress, duration=media_duration(video))

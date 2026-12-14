@@ -1,7 +1,7 @@
 """Prepare a semi-automatic social post: caption, hashtags, video file and upload page.
 
-Video.O.T never signs in, uploads or presses "Post" for the user. It only prepares text,
-remembers it next to the job output and tells the UI which upload page to open.
+These helpers only prepare text and manual upload links. Connected-account uploads
+are handled separately by services.social after explicit consent.
 """
 
 import os
@@ -18,8 +18,15 @@ PLATFORM_URLS: dict[str, str] = {
     "tiktok": "https://www.tiktok.com/upload",
     "facebook_page": "https://business.facebook.com/latest/composer",
     "facebook_profile": "https://www.facebook.com/",
+    "youtube": "https://studio.youtube.com/",
 }
 PLATFORMS = tuple(PLATFORM_URLS)
+PLATFORM_HOME_URLS: dict[str, str] = {
+    "tiktok": "https://www.tiktok.com/",
+    "facebook_page": "https://business.facebook.com/latest/home",
+    "facebook_profile": "https://www.facebook.com/",
+    "youtube": "https://www.youtube.com/",
+}
 PUBLISH_FOLDER = "publish"
 
 _HASHTAG = re.compile(r"#[^\s#.,;:!?()\[\]{}\"']+")

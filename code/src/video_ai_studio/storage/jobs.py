@@ -1,18 +1,24 @@
 """Atomic job metadata writes; no API credentials are persisted."""
 
 import json
+import os
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from time import sleep
 from uuid import uuid4
 
+from video_ai_studio.domain.job_names import job_name
 from video_ai_studio.domain.workflow import (
-    AudioOptions,
+    ClipOptions,
     JobResult,
     Options,
     Segment,
+    SubtitleAppearance,
     VideoInfo,
+    VideoOverlay,
     WorkflowError,
+    audio_options,
 )
 
 
@@ -20,7 +26,21 @@ def write_json(path: Path, data: object) -> None:
     temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
     try:
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(path)
+        for attempt in range(6):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError as error:
+                # A Windows reader/virus scanner can briefly hold the destination
+                # without FILE_SHARE_DELETE. Retry only the atomic rename, never
+                # the processing operation or a Telegram upload.
+                if (
+                    os.name != "nt"
+                    or getattr(error, "winerror", None) not in {5, 32, 33}
+                    or attempt == 5
+                ):
+                    raise
+                sleep(0.02 * (attempt + 1))
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -29,6 +49,8 @@ def write_manifest(
     result: JobResult, status: str, error: str = "", error_details: dict | None = None
 ) -> None:
     result.status = status
+    if not result.task_name:
+        result.task_name = job_name(result.info, result.created_at)
     write_json(
         result.output_dir / "job.json",
         {
@@ -36,6 +58,7 @@ def write_manifest(
             "job_id": result.output_dir.name,
             "updated_at": datetime.now(UTC).isoformat(),
             "created_at": result.created_at,
+            "task_name": result.task_name,
             "status": status,
             "stage": result.stage,
             "timings": result.timings,
@@ -67,6 +90,17 @@ def read_segments(path: Path) -> list[Segment]:
     return segments
 
 
+def read_options(data: dict) -> Options:
+    values = {"subtitle_style": "soft"} | data
+    values["audio"] = audio_options(values.get("audio", {}))
+    values["appearance"] = SubtitleAppearance(**values.get("appearance", {}))
+    values["clip"] = ClipOptions(**values.get("clip", {}))
+    values["overlay"] = VideoOverlay(**values.get("overlay", {}))
+    options = Options(**values)
+    options.validate()
+    return options
+
+
 def load_job(directory: Path) -> JobResult:
     directory = directory.resolve()
     try:
@@ -88,10 +122,7 @@ def load_job(directory: Path) -> JobResult:
         if video is None:
             raise ValueError("Missing video reference")
         # Older manifests describe switchable tracks; preserve their export behavior.
-        option_data = {"subtitle_style": "soft"} | data["options"]
-        option_data["audio"] = AudioOptions(**option_data.get("audio", {}))
-        options = Options(**option_data)
-        options.validate()
+        options = read_options(data["options"])
         json_path = artifact("segments")
         result = JobResult(
             VideoInfo(**data["source"]),
@@ -108,7 +139,10 @@ def load_job(directory: Path) -> JobResult:
             timings=data.get("timings", {}),
             status=data["status"],
             narration_path=artifact("narration"),
+            task_name=data.get("task_name", ""),
         )
+        if not result.task_name:
+            result.task_name = job_name(result.info, result.created_at)
         if result.status == "completed" and not video.is_file():
             raise ValueError("Downloaded video has been moved or deleted")
         return result
@@ -124,7 +158,11 @@ def list_jobs(output_dir: Path) -> list[dict]:
             jobs.append(
                 {
                     "directory": path.parent,
-                    "title": data["source"]["title"],
+                    "title": data.get("task_name")
+                    or job_name(
+                        VideoInfo(**data["source"]),
+                        data.get("created_at", data.get("updated_at", "")),
+                    ),
                     "status": data["status"],
                     "updated_at": data.get("updated_at", ""),
                 }

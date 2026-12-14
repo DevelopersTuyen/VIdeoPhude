@@ -6,7 +6,6 @@ from PySide6.QtCore import Qt, QThread, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
@@ -21,8 +20,10 @@ from PySide6.QtWidgets import (
 from video_ai_studio.branding import APP_NAME, application_icon
 from video_ai_studio.domain.workflow import WorkflowError
 from video_ai_studio.services.connectivity import network_policy
+from video_ai_studio.ui.background import BrandedDialog
 from video_ai_studio.ui.connectivity import connectivity_monitor
 from video_ai_studio.ui.network_status import NetworkStatus
+from video_ai_studio.ui.support_dialog import SupportDialog
 from video_ai_studio.ui.worker import Worker
 
 
@@ -32,10 +33,11 @@ def license_date(value):
     )
 
 
-class LicenseDialog(QDialog):
+class LicenseDialog(BrandedDialog):
     def __init__(self, manager, text, parent=None, auto_refresh=False, startup_check=False):
         super().__init__(parent)
         self.manager, self.text = manager, text
+        self._support_dialog = None
         self._thread = self._worker = None
         self._pending_close = False
         self._retry_on_network = False
@@ -46,14 +48,6 @@ class LicenseDialog(QDialog):
         self.setWindowTitle(APP_NAME + " • " + text("license.title"))
         self.setWindowIcon(application_icon())
         self.setMinimumWidth(620)
-        if parent is None:
-            self.setStyleSheet("""
-                QDialog { background: #0b1220; }
-                QLabel, QCheckBox { color: #e2e8f0; }
-                QLineEdit { background: #182638; color: #e2e8f0; border: 1px solid #334155; padding: 9px; border-radius: 5px; }
-                QPushButton { background: #0284c7; color: white; padding: 10px 14px; border: 0px; border-radius: 5px; }
-                QPushButton:disabled { background: #263449; color: #94a3b8; }
-            """)
         layout = QVBoxLayout(self)
         title_row = QHBoxLayout()
         title = QLabel(APP_NAME)
@@ -132,6 +126,9 @@ class LicenseDialog(QDialog):
         note = QLabel(text("license.offline_hint"))
         note.setWordWrap(True)
         layout.addWidget(note)
+        self.register_button = QPushButton(text("support.register"))
+        self.register_button.clicked.connect(self._open_registration)
+        layout.addWidget(self.register_button)
         buttons = QDialogButtonBox()
         self.continue_button = buttons.addButton(
             text("license.continue"), QDialogButtonBox.ButtonRole.AcceptRole
@@ -149,6 +146,15 @@ class LicenseDialog(QDialog):
         self.resize(max(self.minimumWidth(), self.sizeHint().width()), self.sizeHint().height())
         if self._refresh_queued:
             QTimer.singleShot(0, self._refresh_on_open)
+
+    def _open_registration(self):
+        if self._support_dialog is None:
+            self._support_dialog = SupportDialog(self.text, self, registration=True)
+            self._support_dialog.finished.connect(self._support_closed)
+            self._support_dialog.open()
+
+    def _support_closed(self, _result):
+        self._support_dialog = None
 
     def _check_network(self):
         monitor = connectivity_monitor()

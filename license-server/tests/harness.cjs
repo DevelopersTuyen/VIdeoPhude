@@ -28,7 +28,7 @@ function createServer() {
           writes.push({sheet:sheet.name,row,col,type:'richtext',value:value.getText()});
         },
         setValues(values) {
-          if (!held && sheet.name==='_LicenseBindings') throw new Error('Binding write without script lock');
+          if (!held && ['_LicenseBindings', '_TrialBindings'].includes(sheet.name)) throw new Error('Binding write without script lock');
           values.forEach((items,r)=>items.forEach((v,c)=>{
             if (!sheet.values[row+r-1]) sheet.values[row+r-1]=[];
             sheet.values[row+r-1][col+c-1]=v;
@@ -43,7 +43,9 @@ function createServer() {
   const other=new Sheet(1,'Other product',[header]);
   const bindings=new Sheet(2,'_LicenseBindings',[['Product','LicenseHash','Device','SecretHash','LeaseUntil','HoldUntil','UpdatedAt']]);
   const sheets=[main,other,bindings];
-  const spreadsheet={getSheets:()=>sheets,getSheetByName:name=>sheets.find(s=>s.name===name),getSpreadsheetTimeZone:()=> 'Asia/Ho_Chi_Minh'};
+  const spreadsheet={getSheets:()=>sheets,getSheetByName:name=>sheets.find(s=>s.name===name),
+    insertSheet:name=>{const sheet=new Sheet(sheets.length,name);sheets.push(sheet);return sheet;},
+    getSpreadsheetTimeZone:()=> 'Asia/Ho_Chi_Minh'};
   const properties=new Map(Object.entries({SPREADSHEET_ID:'unit-test-sheet',PRODUCT_SHEETS:'{"video-o-t":0,"other-product":1}',OFFLINE_HOURS:'72',SIGNING_KEY_ID:'test-v1',SIGNING_PRIVATE_KEY:privateKey,ADMIN_SECRET:'c'.repeat(64)}));
   const cached=new Map();
   const signedBytes=buffer=>Array.from(buffer,b=>b>127?b-256:b);
@@ -92,6 +94,7 @@ function createServer() {
     return {request,wrapper,response,claims};
   }
   return {post,rawPost,admin,key,publicKey,main,other,bindings,writes,properties,
+    get trials(){return sheets.find(sheet=>sheet.name==='_TrialBindings');},
     setUuidSource: fn => {context.Utilities.getUuid=fn;}, date: value => new ClockDate(value),
     get now(){return Math.floor(now/1000);},setNow:seconds=>{now=seconds*1000;},busy:value=>{busy=value;}};
 }

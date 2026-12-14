@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from threading import Event
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal, Slot
 
 from video_ai_studio.domain.workflow import Cancelled, WorkflowError
 from video_ai_studio.providers.contracts import Report
@@ -43,4 +43,12 @@ class Worker(QObject):
             )
             self.failed.emit(self.kind, self.token, error)
         finally:
+            # PySide 6.12 can wait for the GIL while deleting a Python QObject in
+            # the worker thread, holding Qt's connection mutex. A GUI control
+            # being polished can hold the GIL and wait for that same Qt mutex.
+            # Return affinity before finished so deleteLater runs on the GUI
+            # thread. No model/network work is moved; the task has already ended.
+            app = QCoreApplication.instance()
+            if app is not None and self.thread() == QThread.currentThread():
+                self.moveToThread(app.thread())
             self.finished.emit()

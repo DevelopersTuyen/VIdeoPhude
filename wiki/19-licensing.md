@@ -1,5 +1,14 @@
 # Bản quyền Google Sheets / Apps Script
 
+## Key dùng thử chung — server v4, app quản lý 1.2.0
+
+Chủ sở hữu có thể cấp một Key cho nhiều máy dùng thử, cùng hạn C/D, không cần đổi EXE khách 0.5.2.
+E có nhãn `Dùng thử chung · N ngày`, tab `_TrialBindings` lưu proof/lease riêng theo máy; G không gán một máy.
+Key thường vẫn một thiết bị; các quy tắc chuyển máy bên dưới áp dụng cho loại này. JWT shared vẫn bị ràng buộc
+thiết bị/sản phẩm và hạn offline không vượt D. Không có cờ phía client để tự nâng Key thường thành shared.
+351 Python + 37 API đạt; owner EXE 1.2.0 đã cập nhật, live Google vẫn v3, cần triển khai Code.gs mới.
+Chưa cấp Key thử thật trên Google; hướng dẫn và giới hạn ở [34-shared-trial-key.md](34-shared-trial-key.md).
+
 Từ 0.3.1, source/build sản phẩm đều bắt buộc Key và kiểm tra trước MainWindow.
 Đã có URL `/exec` và đọc API quản trị Google thật. Người dùng đã cung cấp ảnh client kích hoạt thật thành công;
 QA tự động dùng Key giả và không tự gắn/thay đổi Key khách thật.
@@ -30,7 +39,8 @@ Lỗi ghi đĩa giữ nguyên trạng thái trước thao tác; lưu/xóa không
 
 Giữ nguyên chín cột trong bảng hiện có. C là ngày bắt đầu, D là ngày kết thúc, E là nhãn gói,
 H là trạng thái; các giá trị này do chủ sở hữu nhập. API không tự tính ngày theo nhãn gói và không sửa
-C/D/E/H. Kích hoạt lần đầu chỉ điền mã thiết bị đã băm vào G. Ghi chú không được gửi về ứng dụng.
+C/D/E/H. Với Key thường, kích hoạt lần đầu chỉ điền mã thiết bị đã băm vào G. Key thử chung giữ G,
+ghi ledger riêng từng máy. Ghi chú không được gửi về ứng dụng.
 
 Gói có hạn phải có cả C/D hợp lệ; gói `Vĩnh viễn` cho phép để trống D. H dùng `Hoạt động`, `Khóa`,
 `Thu hồi`. Key trùng, trạng thái không rõ, thiếu ngày hoặc ngày sai đều bị từ chối.

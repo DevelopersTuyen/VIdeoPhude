@@ -1,6 +1,6 @@
 # Ứng dụng quản lý Key của chủ sở hữu
 
-Thư mục: `ungdungquanlykey`. Sản phẩm quản lý riêng phiên bản 1.1.2, dùng PySide6/httpx đã có;
+Thư mục: `UngdungQuanLyKey`. Sản phẩm quản lý riêng phiên bản 1.2.0, dùng PySide6/httpx đã có;
 không thêm web frontend, cơ sở dữ liệu hay máy chủ thường trực. Không bắt license, không chạy model.
 
 Hướng dẫn thao tác/kết nối: [README ứng dụng](../ungdungquanlykey/README.md).
@@ -9,6 +9,11 @@ Link Sheet do người dùng cung cấp được lưu trong private settings, kh
 
 ## Phạm vi
 
+- 1.2.0: checkbox Key dùng thử chung, không giới hạn máy, bắt buộc hạn chung; giữ nguyên loại Key đã cấp.
+  Table hiển thị Không giới hạn máy và tắt Reset cho shared; VI/EN đổi tại chỗ. Preflight v4 trước khi ghi Key thử;
+  API v3 vẫn dùng được cho Key thường. EXE chính đã cập nhật, config DPAPI giữ nguyên byte.
+  351 Python + 37 API; native smoke candidate/canonical 0 request, Code.gs/bg/logo khớp source.
+  Google thực còn v3, cần cập nhật deployment; chưa tạo/sửa Key thử thật. Xem `34-shared-trial-key.md`.
 - 1.1.2: ảnh nền từ `bg.png` giống Video.O.T, dùng painter cover/cached scale chung;
   bảng bán trong suốt, hộp thoại/lịch/popup nền tối đặc. Nguồn chạy đọc bg.png ở workspace,
   EXE đóng gói tại `_internal/assets/bg.png`, thiếu ảnh thì vẫn dùng nền tối.

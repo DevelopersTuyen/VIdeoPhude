@@ -117,22 +117,28 @@ function findRow_(sheet, key) {
   return {number: number, values: sheet.getRange(number, 1, 1, 9).getValues()[0]};
 }
 
-function bindingSheet_(spreadsheet) {
-  let sheet = spreadsheet.getSheetByName('_LicenseBindings');
+function sharedTrial_(plan) {
+  return /^(dung thu chung|shared trial)(?:\s*·\s*[1-9][0-9]*\s+(ngay|days?))?$/.test(normalize_(plan));
+}
+
+function bindingSheet_(spreadsheet, name) {
+  name = name || '_LicenseBindings';
+  let sheet = spreadsheet.getSheetByName(name);
   if (!sheet) {
-    sheet = spreadsheet.insertSheet('_LicenseBindings');
+    sheet = spreadsheet.insertSheet(name);
     sheet.getRange(1, 1, 1, BINDING_HEADERS.length).setValues([BINDING_HEADERS]);
     sheet.hideSheet();
   }
   return sheet;
 }
 
-function binding_(spreadsheet, product, licenseId) {
-  const sheet = bindingSheet_(spreadsheet);
+function binding_(spreadsheet, product, licenseId, trialDevice) {
+  const sheet = bindingSheet_(spreadsheet, trialDevice ? '_TrialBindings' : '_LicenseBindings');
   const count = sheet.getLastRow() - 1;
   const rows = count > 0 ? sheet.getRange(2, 1, count, 7).getValues() : [];
-  const index = rows.findIndex(row => row[0] === product && row[1] === licenseId);
-  const values = index >= 0 ? rows[index] : [product, licenseId, '', '', 0, 0, 0];
+  const index = rows.findIndex(row => row[0] === product && row[1] === licenseId
+    && (!trialDevice || row[2] === trialDevice));
+  const values = index >= 0 ? rows[index] : [product, licenseId, trialDevice || '', '', 0, 0, 0];
   return {sheet: sheet, row: index >= 0 ? index + 2 : sheet.getLastRow() + 1,
     product: product, id: licenseId, device: String(values[2] || ''), secret: String(values[3] || ''),
     lease: Number(values[4]) || 0, hold: Number(values[5]) || 0};
@@ -157,13 +163,17 @@ function authorize_(request, config, now) {
   if (!sheet) throw new Error('Missing product sheet');
   const item = findRow_(sheet, request.license_key);
   if (!item) return deny('invalid_key');
-  const binding = binding_(spreadsheet, request.product_id, hash_(request.license_key));
+  const shared = sharedTrial_(item.values[4]);
+  const binding = binding_(spreadsheet, request.product_id, hash_(request.license_key), shared ? request.device_id : null);
   const proof = hash_(request.device_secret);
   if (request.action === 'deactivate') {
     if (binding.device !== request.device_id || binding.secret !== proof) return deny('device_mismatch');
     binding.hold = Math.max(binding.hold, binding.lease);
-    binding.device = ''; binding.secret = '';
-    sheet.getRange(item.number, 7).setValue('');
+    if (!shared) {
+      binding.device = '';
+      sheet.getRange(item.number, 7).setValue('');
+    }
+    binding.secret = '';
     saveBinding_(binding, now);
     SpreadsheetApp.flush();
     return deny('deactivated', {transfer_after: Math.max(now, binding.hold)});
@@ -177,10 +187,29 @@ function authorize_(request, config, now) {
   const lifetime = ['vinh vien', 'tron doi', 'lifetime', 'perpetual'].includes(normalize_(plan));
   const end = date_(item.values[3], true, spreadsheet.getSpreadsheetTimeZone());
   const endFilled = String(item.values[3] || '').trim() !== '';
-  if (start === null || ((!lifetime || endFilled) && end === null) || (end !== null && end < start)) return deny('incomplete');
+  if (start === null || ((shared || !lifetime || endFilled) && end === null) || (end !== null && end < start)) return deny('incomplete');
   if (now < start) return deny('not_started', {valid_from: start});
   // An explicitly filled end date always limits access, including lifetime-labelled rows.
   if (end !== null && now >= end) return deny('expired', {license_exp: end});
+  if (shared) {
+    if (!binding.secret && binding.hold > now) return deny('transfer_pending', {transfer_after: binding.hold});
+    if (binding.secret && binding.secret !== proof && binding.lease > now) return deny('device_mismatch');
+    if (request.action === 'validate' && binding.secret !== proof) return deny('activation_required');
+    const until = Math.min(now + config.offlineSeconds, end);
+    binding.secret = proof; binding.hold = 0; binding.lease = Math.max(binding.lease, until);
+    saveBinding_(binding, now);
+    // A later manual conversion to a one-device plan must respect outstanding trial leases.
+    const guard = binding_(spreadsheet, request.product_id, hash_(request.license_key));
+    guard.device = 'shared-trial'; guard.secret = '';
+    guard.lease = Math.max(guard.lease, until);
+    saveBinding_(guard, now);
+    SpreadsheetApp.flush();
+    return claim_(request, now, 'active', {
+      customer: String(item.values[1] || '').slice(0, 200), plan: plan.slice(0, 80),
+      valid_from: start, license_exp: end, exp: until,
+      refresh_after: Math.min(until, now + 12 * 3600),
+    });
+  }
   const visibleDevice = String(item.values[6] || '').trim();
   if (binding.device && visibleDevice !== binding.device) {
     binding.hold = Math.max(binding.hold, binding.lease);
@@ -263,6 +292,7 @@ function resetSelectedDevices() {
   try {
     const now = Math.floor(Date.now() / 1000);
     for (let row = Math.max(2, selected.getRow()); row <= Math.min(selected.getLastRow(), selected.getRow() + 99); row++) {
+      if (sharedTrial_(sheet.getRange(row, 5).getValue())) continue;
       const key = String(sheet.getRange(row, 6).getValue() || '').trim().toUpperCase();
       if (!key) continue;
       const binding = binding_(spreadsheet, product, hash_(key));
@@ -316,7 +346,7 @@ function adminPost_(wrapper) {
     const data = adminExecute_(request, spreadsheet, sheet, now);
     return respond({ok: true, data: data});
   } catch (error) {
-    const known = ['invalid', 'duplicate', 'conflict', 'missing', 'operation', 'duplicate_customer', 'invalid_dates', 'invalid_status'];
+    const known = ['invalid', 'duplicate', 'conflict', 'missing', 'operation', 'duplicate_customer', 'invalid_dates', 'invalid_status', 'license_type_immutable', 'trial_reset_unsupported'];
     return respond({ok: false, error: known.includes(error.message) ? error.message : 'server'});
   } finally { if (lock.hasLock()) lock.releaseLock(); }
 }
@@ -340,12 +370,15 @@ function adminRecord_(row, number, timezone) {
   return {row: number, serial: String(row[0] || ''), customer: String(row[1] || ''),
     start: adminDateText_(row[2], timezone), end: adminDateText_(row[3], timezone), plan: String(row[4] || ''),
     key: String(row[5] || '').trim().toUpperCase(), device: String(row[6] || ''),
-    status: String(row[7] || ''), notes: String(row[8] || ''), revision: hash_(JSON.stringify(managed))};
+    status: String(row[7] || ''), notes: String(row[8] || ''), shared_trial: sharedTrial_(row[4]), revision: hash_(JSON.stringify(managed))};
 }
 
 function adminFields_(fields, timezone, oldRow, autoDuration) {
   if (!fields || typeof fields !== 'object') throw new Error('invalid');
   if (typeof fields.customer !== 'string') throw new Error('invalid');
+  if (fields.shared_trial !== undefined && typeof fields.shared_trial !== 'boolean') throw new Error('invalid');
+  const shared = fields.shared_trial === undefined ? !!(oldRow && sharedTrial_(oldRow[4])) : fields.shared_trial;
+  if (oldRow && String(oldRow[5] || '').trim() && shared !== sharedTrial_(oldRow[4])) throw new Error('license_type_immutable');
   const limits = {start: 32, end: 32, plan: 80, status: 40, notes: 2000};
   for (const name of Object.keys(limits)) {
     if (typeof fields[name] !== 'string' || fields[name].length > limits[name]) throw new Error('invalid');
@@ -359,7 +392,7 @@ function adminFields_(fields, timezone, oldRow, autoDuration) {
   const startValue = preserve('start', 2), endValue = preserve('end', 3);
   const start = date_(startValue, false, timezone), end = date_(endValue, true, timezone);
   const lifetime = ['vinh vien', 'tron doi', 'lifetime', 'perpetual'].includes(normalize_(fields.plan));
-  if (start === null || (end === null && (!lifetime || fields.end.trim())) || (end !== null && end < start)) throw new Error('invalid_dates');
+  if (start === null || (end === null && (shared || !lifetime || fields.end.trim())) || (end !== null && end < start)) throw new Error('invalid_dates');
   let plan = fields.plan.trim();
   if (autoDuration && end !== null) {
     const first = date_(adminDateText_(startValue, timezone), false, timezone);
@@ -367,6 +400,8 @@ function adminFields_(fields, timezone, oldRow, autoDuration) {
     if (first === null || last === null || last < first) throw new Error('invalid_dates');
     plan = String(Math.round((last - first) / 86400) + 1) + ' ngày';
   }
+  if (shared) plan = 'Dùng thử chung' + (autoDuration ? ' · ' + plan : '');
+  else if (sharedTrial_(plan)) throw new Error('license_type_immutable');
   return [fields.customer, startValue, endValue, plan, fields.status.trim(), fields.notes.trim()];
 }
 
@@ -418,7 +453,7 @@ function adminExecute_(request, spreadsheet, sheet, now) {
       .filter(row => row.key || row.customer)
       .filter(row => !query || normalize_([row.customer, row.key, row.notes, row.device].join(' ')).includes(query))
       .filter(row => !filter || adminStatus_(row.status) === filter);
-    return {records: records.slice(offset, offset + 200), total: records.length, offset: offset, page_size: 200, server_time: now, admin_api_version: 3};
+    return {records: records.slice(offset, offset + 200), total: records.length, offset: offset, page_size: 200, server_time: now, admin_api_version: 4};
   }
   if (!/^[A-Z0-9-]{20,100}$/.test(request.key || '')) throw new Error('invalid');
   if (!['create', 'save', 'assign_key', 'set_status', 'reset_device'].includes(request.operation)) throw new Error('operation');
@@ -456,6 +491,7 @@ function adminExecute_(request, spreadsheet, sheet, now) {
     return adminRecord_(item.values, item.number, timezone);
   }
   if (request.operation === 'reset_device') {
+    if (sharedTrial_(item.values[4])) throw new Error('trial_reset_unsupported');
     const binding = binding_(spreadsheet, request.product_id, hash_(request.key));
     binding.hold = Math.max(binding.lease, binding.hold);
     binding.device = ''; binding.secret = '';

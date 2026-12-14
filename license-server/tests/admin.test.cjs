@@ -157,7 +157,7 @@ test('formula-looking and long customer labels are stored literally, without for
 });
 
 test('missing status produces its own error and current API exposes its editing capability',()=>{
-  const s=createServer();assert.equal(list(s).admin_api_version,3);
+  const s=createServer();assert.equal(list(s).admin_api_version,4);
   const result=s.admin({operation:'create',key:'VOT-'+'D'.repeat(64),fields:{...fields,status:''}});
   assert.equal(result.claims.error,'invalid_status');assert.equal(s.main.getLastRow(),2);
   assert.equal(s.admin({operation:'create',key:'VOT-'+'D'.repeat(64),fields:{...fields,customer:''}}).claims.ok,true);

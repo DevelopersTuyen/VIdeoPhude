@@ -85,8 +85,10 @@ class VideoPreview(QWidget):
         segments: list[Segment],
         exported_audio: bool = False,
         burned_subtitles: bool = False,
+        exported_video: bool = False,
     ) -> None:
-        self.audio_hint.setVisible(exported_audio)
+        self.audio_hint.setText(translate(self.language, "preview.export_hint"))
+        self.audio_hint.setVisible(exported_audio or exported_video)
         self.caption.setVisible(not burned_subtitles)
         self.subtitles.setVisible(not burned_subtitles)
         self._segments = sorted(segments, key=lambda cue: cue.start)
@@ -150,7 +152,7 @@ class VideoPreview(QWidget):
         self.language = language
         self._playback_state()
         self.subtitles.setText(translate(language, "preview.subtitles"))
-        self.audio_hint.setText(translate(language, "voice.preview_export_hint"))
+        self.audio_hint.setText(translate(language, "preview.export_hint"))
         if self.error.isVisible():
             self._error()
 

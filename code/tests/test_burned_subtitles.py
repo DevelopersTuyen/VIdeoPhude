@@ -91,7 +91,7 @@ def test_burned_export_renders_vietnamese_pixels_and_preserves_source(tmp_path, 
     assert load_job(updated.output_dir).options.subtitle_style == style
     manifest_before = (updated.output_dir / "job.json").read_bytes()
 
-    def failed(*args):
+    def failed(*args, **kwargs):
         raise WorkflowError("error.export", detail="controlled burn failure")
 
     monkeypatch.setattr("video_ai_studio.services.pipeline.burn_subtitles", failed)

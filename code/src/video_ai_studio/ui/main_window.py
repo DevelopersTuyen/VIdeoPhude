@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTimer, QUrl, Slot
@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -31,6 +33,7 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -41,37 +44,59 @@ from video_ai_studio.branding import (
     LOGO_PATH,
     SETTINGS_APPLICATION,
     application_icon,
+    application_version,
 )
+from video_ai_studio.domain.timeline import validate_parts
 from video_ai_studio.domain.workflow import (
     STEPS,
     TARGET_LANGUAGES,
     AudioOptions,
+    ClipOptions,
     JobResult,
     Options,
     Progress,
     Segment,
+    SubtitleAppearance,
     VideoInfo,
+    VideoOverlay,
     WorkflowError,
+    audio_options,
     valid_video_url,
 )
 from video_ai_studio.licensing.manager import default_manager
+from video_ai_studio.media.clips import clip_segments
 from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.services.job_queue import record_message
 from video_ai_studio.services.pipeline import Pipeline
-from video_ai_studio.services.publishing import post_video
+from video_ai_studio.services.progress import StepTracker
+from video_ai_studio.services.publishing import normalize_hashtags, post_video
 from video_ai_studio.storage.config import Settings, load_settings, save_settings
 from video_ai_studio.storage.jobs import list_jobs, load_job, write_json
 from video_ai_studio.ui.audio_dialog import AudioOptionsDialog
 from video_ai_studio.ui.background import CoverBackground
+from video_ai_studio.ui.batch_dialog import BatchDialog
+from video_ai_studio.ui.clip_dialog import ClipDialog
 from video_ai_studio.ui.connectivity import connectivity_monitor
 from video_ai_studio.ui.dialogs import HistoryDialog, SettingsDialog
 from video_ai_studio.ui.i18n import DEFAULT_LANGUAGE, LANGUAGES, translate
-from video_ai_studio.ui.job_manager import JobEntry, JobManager
+from video_ai_studio.ui.image_video_dialog import ImageVideoDialog
+from video_ai_studio.ui.job_manager import RESUMABLE, JobEntry, JobManager
 from video_ai_studio.ui.license_dialog import LicenseDialog
 from video_ai_studio.ui.network_status import NetworkStatus
 from video_ai_studio.ui.preview import VideoPreview
+from video_ai_studio.ui.progress_text import step_details
 from video_ai_studio.ui.publish_dialog import PublishDialog
+from video_ai_studio.ui.research_dialog import ResearchDialog
+from video_ai_studio.ui.social_controller import SocialController
+from video_ai_studio.ui.speakers_dialog import SpeakersDialog
+from video_ai_studio.ui.subtitle_appearance import SubtitleAppearanceDialog
+from video_ai_studio.ui.support_dialog import SupportDialog
 from video_ai_studio.ui.tasks_dialog import TasksDialog, ask_close_choice
+from video_ai_studio.ui.telegram_controller import TelegramController
+from video_ai_studio.ui.telegram_dialog import TelegramDialog
+from video_ai_studio.ui.theme import apply_theme
+from video_ai_studio.ui.video_editor import VideoEditorDialog
+from video_ai_studio.ui.video_overlay import VideoOverlayDialog
 from video_ai_studio.ui.worker import Worker
 
 
@@ -85,12 +110,18 @@ class MainWindow(QMainWindow):
         ask_on_close: bool = False,
     ) -> None:
         super().__init__()
+        apply_theme(QApplication.instance())
         # The desktop app asks "minimize or quit" when jobs are running; tests close directly.
         self._ask_on_close = ask_on_close
         self._quitting = False
         self._tray: QSystemTrayIcon | None = None
         self._tray_actions: list = []
         self._tasks_dialog = None
+        self._support_dialog = None
+        self._research_dialog = self._publish_dialog = None
+        self._telegram_dialog = None
+        self._telegram = None
+        self._social = None
         self.setWindowIcon(application_icon())
         self._licensing = license_manager or default_manager()
         self._license_worker = None
@@ -110,6 +141,7 @@ class MainWindow(QMainWindow):
         # Jobs run in the background; the window shows one of them (the "viewed" job).
         self._jobs = JobManager(self._pipeline, self._pipeline.root, self)
         self._view_job: str | None = None
+        self._step_progress = StepTracker()
         self._text_bindings: list[tuple[Callable[[str], None], str]] = []
         self._tasks: dict[QThread, tuple[Worker, str, int]] = {}
         self._probe_worker: Worker | None = None
@@ -121,6 +153,15 @@ class MainWindow(QMainWindow):
         self._resume_dir: Path | None = None
         self._dirty = False
         self._audio_options = AudioOptions()
+        self._subtitle_appearance = SubtitleAppearance()
+        self._clip_options = ClipOptions()
+        self._overlay_options = VideoOverlay()
+        self._clip_dialog = self._speakers_dialog = self._batch_dialog = None
+        self._appearance_dialog = None
+        self._overlay_dialog = None
+        self._video_editor_dialog = None
+        self._image_video_dialog = None
+        self._timeline_parts = None
         self._populating = False
         self._probe_token = 0
         self._job_token = 0
@@ -151,6 +192,10 @@ class MainWindow(QMainWindow):
         self._draft_timer.setSingleShot(True)
         self._draft_timer.setInterval(500)
         self._draft_timer.timeout.connect(self._persist_draft)
+        self._progress_timer = QTimer(self)
+        self._progress_timer.setInterval(500)
+        self._progress_timer.timeout.connect(self._refresh_steps)
+        self._progress_timer.start()
         self.source_input.textChanged.connect(self._source_changed)
         self.retry_button.clicked.connect(self._retry_probe)
         self.start_button.clicked.connect(self._start_job)
@@ -167,6 +212,14 @@ class MainWindow(QMainWindow):
         self.export_srt_button.clicked.connect(self._export_srt)
         self.audio_options_button.clicked.connect(self._open_audio_options)
         self.audio_result_button.clicked.connect(self._open_audio_options)
+        self.appearance_options_button.clicked.connect(self._open_subtitle_appearance)
+        self.appearance_result_button.clicked.connect(self._open_subtitle_appearance)
+        self.cover_options_button.clicked.connect(self._open_video_overlay)
+        self.cover_result_button.clicked.connect(self._open_video_overlay)
+        self.album_images_button.clicked.connect(self._open_album_images)
+        self.subtitle_style_selector.currentIndexChanged.connect(self._refresh_controls)
+        self.export_style_selector.currentIndexChanged.connect(self._refresh_controls)
+        self.export_style_selector.currentIndexChanged.connect(self._editor_changed)
         self.editor.itemChanged.connect(self._editor_changed)
         self.editor.cellDoubleClicked.connect(self._seek_caption)
         self.new_button.clicked.connect(self._new_video)
@@ -200,6 +253,16 @@ class MainWindow(QMainWindow):
         if restored:
             self._set_message("queue.restored", count=restored)
         self._on_jobs_changed()
+        self._social = SocialController(self._pipeline.root, self._licensing.require_access, self)
+        self._telegram = TelegramController(
+            self._jobs, self._licensing, self._pipeline.root, self, social=self._social
+        )
+        if (
+            self._telegram.store.settings.enabled
+            and self._telegram.store.settings.autostart
+            and self._telegram.store.load_error is None
+        ):
+            QTimer.singleShot(0, self._telegram.start)
 
     def _bind(self, setter: Callable[[str], None], key: str) -> None:
         self._text_bindings.append((setter, key))
@@ -213,10 +276,44 @@ class MainWindow(QMainWindow):
         self._bind(label.setText, key)
         return label
 
-    def _button(self, key: str) -> QPushButton:
+    def _button(self, key: str, variant: str = "", compact: bool = False) -> QPushButton:
         button = QPushButton()
-        self._bind(button.setText, key)
+        # "&" marks a keyboard mnemonic in Qt and showed as "_" ("giọng đọc _nhạc nền");
+        # double it so labels such as "Âm thanh, giọng đọc & nhạc nền" display literally.
+        self._bind(lambda value, button=button: button.setText(value.replace("&", "&&")), key)
+        self._style_button(button, variant, compact)
         return button
+
+    @staticmethod
+    def _style_button(button: QPushButton, variant: str = "", compact: bool = False) -> None:
+        if variant:
+            button.setProperty("variant", variant)
+        if compact:
+            button.setProperty("compact", True)
+
+    def _group(self, caption_key: str, *widgets) -> QWidget:
+        """A labelled cluster of related header actions."""
+        box = QWidget()
+        box.setProperty("artworkSurface", True)
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(3)
+        caption = self._label(caption_key, "groupCaption")
+        caption.setWordWrap(False)
+        column.addWidget(caption)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        for widget in widgets:
+            row.addWidget(widget)
+        column.addLayout(row)
+        return box
+
+    @staticmethod
+    def _separator() -> QFrame:
+        line = QFrame()
+        line.setObjectName("groupSeparator")
+        line.setFrameShape(QFrame.Shape.NoFrame)
+        return line
 
     def text(self, key: str, **params: object) -> str:
         return translate(self.language, key).format(**params)
@@ -224,6 +321,7 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         self._background = CoverBackground(BACKGROUND_PATH)
         container = QWidget()
+        container.setProperty("artworkSurface", True)
         outer = QVBoxLayout(container)
         outer.setContentsMargins(18, 14, 18, 10)
         header = QHBoxLayout()
@@ -246,18 +344,40 @@ class MainWindow(QMainWindow):
         self.network_status = NetworkStatus(self.text, container)
         self.network_status.recheck.connect(self._check_connection)
         header.addWidget(self.network_status, 1)
+        # Header actions in four labelled groups: create, follow, publish, system.
+        self.new_task_button = self._button("queue.new_task", "primary", compact=True)
+        self._bind(self.new_task_button.setToolTip, "queue.new_task_hint")
+        self.new_task_button.clicked.connect(self._new_video)
+        self.research_button = self._button("content.explore", "secondary", compact=True)
+        self._bind(self.research_button.setToolTip, "layout.explore_hint")
+        self.research_button.clicked.connect(lambda: self._open_research())
         self.tasks_button = QPushButton()
+        self._style_button(self.tasks_button, "secondary", compact=True)
+        self._bind(self.tasks_button.setToolTip, "layout.tasks_hint")
         self.tasks_button.clicked.connect(self._open_tasks)
-        header.addWidget(self.tasks_button)
-        self.platform_button = self._button("publish.title")
+        self.history_button = self._button("history.title", "secondary", compact=True)
+        self._bind(self.history_button.setToolTip, "layout.history_hint")
+        self.platform_button = self._button("publish.title", "secondary", compact=True)
+        self._bind(self.platform_button.setToolTip, "layout.platform_hint")
         self.platform_button.clicked.connect(self._open_publish)
-        header.addWidget(self.platform_button)
-        self.license_button = self._button("license.title")
-        header.addWidget(self.license_button)
-        self.history_button = self._button("history.title")
-        self.settings_button = self._button("settings.title")
-        header.addWidget(self.history_button)
-        header.addWidget(self.settings_button)
+        self.telegram_button = self._button("telegram.title", "secondary", compact=True)
+        self._bind(self.telegram_button.setToolTip, "layout.telegram_hint")
+        self.telegram_button.clicked.connect(self._open_telegram)
+        self.settings_button = self._button("settings.title", "ghost", compact=True)
+        self.license_button = self._button("license.title", "ghost", compact=True)
+        header.addWidget(
+            self._group("layout.group.create", self.new_task_button, self.research_button)
+        )
+        header.addWidget(self._separator())
+        header.addWidget(self._group("layout.group.track", self.tasks_button, self.history_button))
+        header.addWidget(self._separator())
+        header.addWidget(
+            self._group("layout.group.publish", self.platform_button, self.telegram_button)
+        )
+        header.addWidget(self._separator())
+        header.addWidget(
+            self._group("layout.group.system", self.settings_button, self.license_button)
+        )
         self.language_label = self._label("language.label")
         self.language_selector = QComboBox()
         self.language_selector.setMinimumWidth(145)
@@ -267,8 +387,7 @@ class MainWindow(QMainWindow):
         self.language_label.setBuddy(self.language_selector)
         self._bind(self.language_selector.setAccessibleName, "language.description")
         self._bind(self.language_selector.setToolTip, "language.description")
-        header.addWidget(self.language_label)
-        header.addWidget(self.language_selector)
+        self.language_label.setWordWrap(False)
         outer.addLayout(header)
         body = QHBoxLayout()
         self.navigation = QListWidget()
@@ -283,12 +402,17 @@ class MainWindow(QMainWindow):
         self.source_input = QLineEdit()
         self._bind(self.source_input.setPlaceholderText, "workflow.url_placeholder")
         self._bind(self.source_input.setAccessibleName, "step.source")
-        self.retry_button = self._button("workflow.recognize")
-        self.browse_button = self._button("workflow.file")
+        self.retry_button = self._button("workflow.recognize", "secondary")
+        self.browse_button = self._button("workflow.file", "secondary")
         source_row.addWidget(self.source_input, 1)
         source_row.addWidget(self.browse_button)
         source_row.addWidget(self.retry_button)
         right.addLayout(source_row)
+        # Other ways to create a video live on the start page only (see input_page).
+        self.image_video_button = self._button("image_video.title", "secondary")
+        self.image_video_button.clicked.connect(self._open_image_video)
+        self.batch_button = self._button("batch.title", "secondary")
+        self.batch_button.clicked.connect(self._open_batch)
         self.info_label = QLabel()
         self.info_label.setWordWrap(True)
         self.info_label.setTextFormat(Qt.TextFormat.PlainText)
@@ -300,8 +424,25 @@ class MainWindow(QMainWindow):
         right.addWidget(self.error_label)
         self.pages = QStackedWidget()
         self.input_page = QWidget()
+        self.input_page.setProperty("artworkSurface", True)
         input_layout = QVBoxLayout(self.input_page)
         input_layout.addWidget(self._label("workflow.paste_hint", "card"))
+        # Start page: the main path is the link/file box above; other ways sit in one panel.
+        other = QFrame()
+        other.setObjectName("panel")
+        other_layout = QVBoxLayout(other)
+        other_layout.setContentsMargins(18, 14, 18, 16)
+        other_layout.addWidget(self._label("layout.other_ways", "groupCaption"))
+        for button, hint in (
+            (self.image_video_button, "layout.image_video_hint"),
+            (self.batch_button, "layout.batch_hint"),
+        ):
+            row = QHBoxLayout()
+            button.setMinimumWidth(220)
+            row.addWidget(button)
+            row.addWidget(self._label(hint, "sectionHint"), 1)
+            other_layout.addLayout(row)
+        input_layout.addWidget(other)
         input_layout.addStretch()
         self.pages.addWidget(self.input_page)
         self._build_options()
@@ -310,47 +451,41 @@ class MainWindow(QMainWindow):
         right.addWidget(self.pages, 1)
         body.addLayout(right, 1)
         outer.addLayout(body, 1)
+        # Footer: rarely changed preferences on the left, version and help on the right.
+        footer = QHBoxLayout()
+        footer.addWidget(self.language_label)
+        footer.addWidget(self.language_selector)
+        footer.addStretch()
+        self.version_label = QLabel()
+        self.version_label.setObjectName("muted")
+        self.version_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.support_button = self._button("support.title", "ghost", compact=True)
+        self.support_button.clicked.connect(self._open_support)
+        footer.addWidget(self.version_label)
+        footer.addSpacing(8)
+        footer.addWidget(self.support_button)
+        outer.addLayout(footer)
         self.setCentralWidget(container)
-        # Widgets are transparent so bg.png shows through; panels use translucent fills.
-        # Windows of their own (dialogs, popups, tooltips) keep solid fills: they are
-        # not drawn over the main window background and must never be see-through.
-        self.setStyleSheet("""
-            QMainWindow { background: #0b111b; }
-            QWidget { background: transparent; color: #e5edf7; }
-            QDialog, QMessageBox, QMenu { background: #0b111b; }
-            QToolTip { background: #172536; color: #e5edf7; border: 1px solid #2b3c52; padding: 4px; }
-            QComboBox QAbstractItemView { background: #172536; selection-background-color: #193b58; }
-            QLabel#brand { font-size: 17px; font-weight: 700; color: #7dd3fc; padding: 6px; }
-            QLabel#pageTitle { font-size: 25px; font-weight: 600; padding-top: 8px; }
-            QLabel#muted { color: #a8bbd1; }
-            QLabel#card { background: rgba(20, 33, 49, 0.82); padding: 24px; border-radius: 8px; }
-            QLabel#error { color: #fca5a5; background: rgba(50, 28, 37, 0.9); padding: 12px; border-radius: 5px; }
-            QListWidget { background: rgba(11, 18, 32, 0.72); border: 0; border-radius: 8px; padding: 10px; }
-            QListWidget::item { padding: 17px 4px; }
-            QListWidget::item:selected { background: rgba(25, 59, 88, 0.92); }
-            QGroupBox { background: rgba(11, 18, 32, 0.6); border: 1px solid #2b3c52; border-radius: 7px; margin-top: 14px; padding: 18px; }
-            QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 6px; }
-            QLineEdit, QComboBox { background: rgba(23, 37, 54, 0.9); border: 1px solid #2b3c52; padding: 9px; }
-            QPushButton { padding: 11px 17px; border-radius: 5px; background: #0284c7; }
-            QPushButton:disabled { background: rgba(38, 55, 77, 0.92); color: #a8bbd1; }
-            QCheckBox { padding: 7px 0; }
-            QProgressBar { background: rgba(11, 18, 32, 0.75); border: 1px solid #2b3c52; min-height: 20px; text-align: center; }
-            QProgressBar::chunk { background: #0284c7; }
-            QPlainTextEdit, QTableWidget { background: rgba(11, 18, 32, 0.82); border: 1px solid #2b3c52; }
-            QHeaderView::section { background: #1d3045; color: #dbeafe; padding: 7px; border: 0; }
-            QTableCornerButton::section { background: #1d3045; border: 0; }
-        """)
+        # Only artwork surfaces are transparent; dialogs/scroll panels use the fixed theme.
 
     def _build_options(self) -> None:
-        self.options_page = QScrollArea()
-        self.options_page.setWidgetResizable(True)
-        options_content = QWidget()
-        self.options_page.setWidget(options_content)
-        layout = QVBoxLayout(options_content)
-        self.options_group = QGroupBox()
-        self._bind(self.options_group.setTitle, "options.title")
-        form = QFormLayout(self.options_group)
-        form.setSpacing(14)
+        # Options in four sections (goal, AI models, output video, extras) on a 2x2 grid,
+        # with Start pinned below the scroll area so it never scrolls out of sight.
+        self.options_page = QWidget()
+        self.options_page.setProperty("artworkSurface", True)
+        page = QVBoxLayout(self.options_page)
+        page.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setProperty("artworkSurface", True)
+        scroll.viewport().setProperty("artworkSurface", True)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.options_group = QWidget()
+        self.options_group.setProperty("artworkSurface", True)
+        scroll.setWidget(self.options_group)
+        layout = QVBoxLayout(self.options_group)
+        layout.setContentsMargins(0, 0, 6, 0)
+        layout.addWidget(self._label("options.title", "groupCaption"))
         self.mode_selector = QComboBox()
         for mode in ("translate", "transcribe", "download"):
             self.mode_selector.addItem("", mode)
@@ -366,11 +501,12 @@ class MainWindow(QMainWindow):
         self.ollama_selector = QComboBox()
         self.ollama_selector.setEditable(True)
         self.ollama_selector.addItem(self._defaults.ollama_model)
-        self.refresh_models_button = self._button("options.refresh_models")
+        self.refresh_models_button = self._button("options.refresh_models", "secondary", True)
         ai_row = QHBoxLayout()
         ai_row.addWidget(self.ollama_selector, 1)
         ai_row.addWidget(self.refresh_models_button)
         self.ai_status_label = QLabel()
+        self.ai_status_label.setObjectName("sectionHint")
         self.ai_status_label.setWordWrap(True)
         self.ai_status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.quality_selector = QComboBox()
@@ -382,26 +518,67 @@ class MainWindow(QMainWindow):
         self.subtitle_style_selector = QComboBox()
         for value in ("burn", "overlay", "soft"):
             self.subtitle_style_selector.addItem("", value)
-        form.addRow(self._label("options.mode"), self.mode_selector)
-        form.addRow(self._label("options.target"), self.target_selector)
-        form.addRow(self._label("options.model"), self.model_selector)
-        form.addRow(self._label("options.translation_model"), ai_row)
-        form.addRow(self.ai_status_label)
-        form.addRow(self._label("options.quality"), self.quality_selector)
-        form.addRow(self.embed_checkbox)
-        form.addRow(self._label("options.subtitle_style"), self.subtitle_style_selector)
-        form.addRow(self._label("options.subtitle_style_hint", "muted"))
-        self.audio_options_button = self._button("voice.title")
+
+        def section(title_key: str) -> tuple[QGroupBox, QFormLayout]:
+            box = QGroupBox()
+            box.setProperty("compact", True)
+            self._bind(box.setTitle, title_key)
+            form = QFormLayout(box)
+            form.setSpacing(10)
+            return box, form
+
+        goal, goal_form = section("options.section.goal")
+        goal_form.addRow(self._label("options.mode"), self.mode_selector)
+        goal_form.addRow(self._label("options.target"), self.target_selector)
+        ai, ai_form = section("options.section.ai")
+        ai_form.addRow(self._label("options.model"), self.model_selector)
+        ai_form.addRow(self._label("options.translation_model"), ai_row)
+        ai_form.addRow(self.ai_status_label)
+        output, output_form = section("options.section.output")
+        output_form.addRow(self._label("options.quality"), self.quality_selector)
+        output_form.addRow(self.embed_checkbox)
+        output_form.addRow(self._label("options.subtitle_style"), self.subtitle_style_selector)
+        output_form.addRow(self._label("options.subtitle_style_hint", "sectionHint"))
+        extras, extras_form = section("options.section.extras")
+        extras_form.addRow(self._label("options.extras_hint", "sectionHint"))
+        self.appearance_options_button = self._button("appearance.title", "secondary", True)
+        self.cover_options_button = self._button("cover.title", "secondary", True)
+        self.clip_options_button = self._button("clip.title", "secondary", True)
+        self.clip_options_button.clicked.connect(self._open_clip)
+        self.audio_options_button = self._button("voice.title", "secondary", True)
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        grid.addWidget(self.audio_options_button, 0, 0)
+        grid.addWidget(self.appearance_options_button, 0, 1)
+        grid.addWidget(self.clip_options_button, 1, 0)
+        grid.addWidget(self.cover_options_button, 1, 1)
+        extras_form.addRow(grid)
         self.audio_summary_options = QLabel()
+        self.audio_summary_options.setObjectName("sectionHint")
         self.audio_summary_options.setWordWrap(True)
-        form.addRow(self.audio_options_button)
-        form.addRow(self.audio_summary_options)
-        self.options_hint = self._label("options.hint", "muted")
-        form.addRow(self.options_hint)
-        layout.addWidget(self.options_group)
-        self.start_button = self._button("workflow.start")
-        layout.addWidget(self.start_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        extras_form.addRow(self.audio_summary_options)
+        sections = QGridLayout()
+        sections.setHorizontalSpacing(12)
+        sections.setVerticalSpacing(4)
+        sections.addWidget(goal, 0, 0)
+        sections.addWidget(ai, 0, 1)
+        sections.addWidget(output, 1, 0)
+        sections.addWidget(extras, 1, 1)
+        sections.setColumnStretch(0, 1)
+        sections.setColumnStretch(1, 1)
+        layout.addLayout(sections)
         layout.addStretch()
+        page.addWidget(scroll, 1)
+        bar = QFrame()
+        bar.setObjectName("actionBar")
+        bar_layout = QHBoxLayout(bar)
+        bar_layout.setContentsMargins(12, 8, 12, 8)
+        self.start_button = self._button("workflow.start", "primary")
+        self.start_button.setMinimumWidth(200)
+        self.options_hint = self._label("options.hint", "sectionHint")
+        bar_layout.addWidget(self.start_button)
+        bar_layout.addWidget(self.options_hint, 1)
+        page.addWidget(bar)
         self.pages.addWidget(self.options_page)
 
     def _build_progress(self) -> None:
@@ -411,18 +588,22 @@ class MainWindow(QMainWindow):
         self.progress_label.setWordWrap(True)
         self.progress_label.setTextFormat(Qt.TextFormat.PlainText)
         self.progress_bar = QProgressBar()
+        self.progress_metrics_label = QLabel()
+        self.progress_metrics_label.setObjectName("muted")
+        self.progress_metrics_label.setWordWrap(True)
         self.progress_log = QPlainTextEdit()
         self.progress_log.setReadOnly(True)
-        self.cancel_button = self._button("workflow.cancel")
-        self.retry_job_button = self._button("workflow.retry_job")
+        self.cancel_button = self._button("workflow.cancel", "secondary")
+        self.retry_job_button = self._button("workflow.retry_job", "primary")
         layout.addWidget(self.progress_label)
         layout.addWidget(self.progress_bar)
+        layout.addWidget(self.progress_metrics_label)
         layout.addWidget(self.progress_log, 1)
         actions = QHBoxLayout()
         actions.addWidget(self.cancel_button)
         actions.addWidget(self.retry_job_button)
         # Leave this job running in the background and start another video.
-        self.add_another_button = self._button("queue.add_another")
+        self.add_another_button = self._button("queue.add_another", "secondary")
         self.add_another_button.clicked.connect(self._new_video)
         actions.addWidget(self.add_another_button)
         actions.addStretch()
@@ -438,7 +619,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.result_label)
         self.editor_hint = self._label("editor.hint", "muted")
         layout.addWidget(self.editor_hint)
-        self.editor = QTableWidget(0, 4)
+        self.editor = QTableWidget(0, 5)
         self.editor.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.ResizeToContents
         )
@@ -451,53 +632,120 @@ class MainWindow(QMainWindow):
         self.result_splitter = QSplitter(Qt.Orientation.Vertical)
         self.result_splitter.addWidget(self.preview)
         self.result_splitter.addWidget(self.editor)
-        self.result_splitter.setSizes([280, 260])
+        # The subtitle table is the main work area: give it more room than the player.
+        self.result_splitter.setSizes([230, 320])
+        self.result_splitter.setStretchFactor(0, 2)
+        self.result_splitter.setStretchFactor(1, 3)
         self.result_splitter.setChildrenCollapsible(False)
         layout.addWidget(self.result_splitter, 1)
+        # 1) Subtitle editing tools right under the table.
         row_actions = QHBoxLayout()
-        self.add_row_button = self._button("editor.add")
-        self.remove_row_button = self._button("editor.remove")
-        self.export_srt_button = self._button("editor.export_srt")
+        self.add_row_button = self._button("editor.add", "secondary", True)
+        self.remove_row_button = self._button("editor.remove", "secondary", True)
+        self.export_srt_button = self._button("editor.export_srt", "secondary", True)
         for button in (self.add_row_button, self.remove_row_button, self.export_srt_button):
             row_actions.addWidget(button)
-        self.audio_result_button = self._button("voice.title")
-        row_actions.addWidget(self.audio_result_button)
         row_actions.addStretch()
         layout.addLayout(row_actions)
-        export_options = QHBoxLayout()
+
+        # 2) What the exported video will contain, one tab per area (subtitles / audio /
+        # picture) so each stays a single row and the subtitle table keeps its height.
+        self.result_tools = QTabWidget()
+        self.result_tools.setObjectName("resultTools")
+        self.result_tools.setDocumentMode(True)
+        self._result_tab_keys = (
+            "result.group.subtitles",
+            "result.group.audio",
+            "result.group.picture",
+        )
+
+        def tab() -> QHBoxLayout:
+            page = QWidget()
+            row = QHBoxLayout(page)
+            row.setContentsMargins(10, 8, 10, 8)
+            row.setSpacing(8)
+            self.result_tools.addTab(page, "")
+            return row
+
+        subtitles_row = tab()
         self.export_style_selector = QComboBox()
         for value in ("burn", "overlay", "soft", "none"):
             self.export_style_selector.addItem("", value)
         self.export_style_label = self._label("options.subtitle_style")
-        export_options.addWidget(self.export_style_label)
-        export_options.addWidget(self.export_style_selector, 1)
-        layout.addLayout(export_options)
+        self.export_style_label.setWordWrap(False)
+        self.appearance_result_button = self._button("appearance.title", "secondary", True)
+        subtitles_row.addWidget(self.export_style_label)
+        subtitles_row.addWidget(self.export_style_selector, 1)
+        subtitles_row.addWidget(self.appearance_result_button)
+        audio_row = tab()
+        self.audio_result_button = self._button("voice.title", "secondary", True)
+        self.speakers_button = self._button("speakers.title", "secondary", True)
+        self.speakers_button.clicked.connect(self._open_speakers)
         self.audio_summary_result = QLabel()
         self.audio_summary_result.setWordWrap(True)
-        layout.addWidget(self.audio_summary_result)
-        buttons = QHBoxLayout()
-        self.save_button = self._button("editor.save")
-        self.open_folder_button = self._button("result.folder")
-        self.open_video_button = self._button("result.video")
-        self.publish_button = self._button("publish.post")
-        self.publish_button.clicked.connect(self._open_publish)
-        self.new_button = self._button("result.new")
+        audio_row.addWidget(self.audio_result_button)
+        audio_row.addWidget(self.speakers_button)
+        audio_row.addWidget(self.audio_summary_result, 1)
+        picture_row = tab()
+        self.clip_result_button = self._button("clip.title", "secondary", True)
+        self.clip_result_button.clicked.connect(self._open_clip)
+        self.cover_result_button = self._button("cover.title", "secondary", True)
+        self.album_images_button = self._button("cover.open_images", "secondary", True)
+        self.video_edit_button = self._button("edit_video.title", "secondary", True)
+        self.video_edit_button.clicked.connect(self._open_video_editor)
         for button in (
-            self.save_button,
-            self.open_folder_button,
-            self.open_video_button,
-            self.publish_button,
-            self.new_button,
+            self.clip_result_button,
+            self.cover_result_button,
+            self.video_edit_button,
+            self.album_images_button,
         ):
-            buttons.addWidget(button)
+            picture_row.addWidget(button)
+        picture_row.addStretch()
+        layout.addWidget(self.result_tools)
+
+        # 3) Final actions: export first, then open/share, "new video" set apart.
+        bar = QFrame()
+        bar.setObjectName("actionBar")
+        buttons = QHBoxLayout(bar)
+        buttons.setContentsMargins(12, 8, 12, 8)
+        self.save_button = self._button("editor.save", "primary", True)
+        self.open_video_button = self._button("result.video", "secondary", True)
+        self.open_folder_button = self._button("result.folder", "secondary", True)
+        self.publish_button = self._button("publish.post", "secondary", True)
+        self.publish_button.clicked.connect(self._open_publish)
+        self.new_button = self._button("result.new", "ghost", True)
+        buttons.setSpacing(6)
+        buttons.addWidget(self.save_button)
+        buttons.addSpacing(6)
+        buttons.addWidget(self.open_video_button)
+        buttons.addWidget(self.open_folder_button)
+        buttons.addSpacing(6)
+        buttons.addWidget(self.publish_button)
         buttons.addStretch()
-        layout.addLayout(buttons)
+        # "New video" duplicated the always-visible header "New task" (Ctrl+N); keep the
+        # object for existing logic but do not show a second button for the same action.
+        self.new_button.setParent(bar)
+        self.new_button.hide()
+        layout.addWidget(bar)
         self.pages.addWidget(self.result_page)
 
     def _retranslate_ui(self) -> None:
         self.setWindowTitle(APP_NAME)
+        for index, key in enumerate(self._result_tab_keys):
+            self.result_tools.setTabText(index, self.text(key))
+        if getattr(self, "_settings_dialog", None) is not None:
+            self._settings_dialog.retranslate()
+        self.version_label.setText(self.text("app.version", version=application_version()))
+        if self._support_dialog is not None:
+            self._support_dialog.retranslate()
+        if self._telegram_dialog is not None:
+            self._telegram_dialog.retranslate()
         for setter, key in self._text_bindings:
             setter(self.text(key))
+        if self._timeline_parts is not None:
+            self.editor_hint.setText(self.text("edit_video.pending"))
+        # Setting button text updates its mnemonic and clears an explicit shortcut.
+        self.new_task_button.setShortcut("Ctrl+N")
         for index in range(self.mode_selector.count()):
             self.mode_selector.setItemText(
                 index, self.text(f"mode.{self.mode_selector.itemData(index)}")
@@ -515,7 +763,9 @@ class MainWindow(QMainWindow):
                 selector.setItemText(index, self.text(f"subtitle_style.{selector.itemData(index)}"))
         self.editor.setHorizontalHeaderLabels(
             [self.text(f"editor.{key}") for key in ("start", "end", "source", "text")]
+            + [self.text("speakers.speaker")]
         )
+        self._refresh_speaker_cells()
         self._refresh_steps()
         self._show_message()
         self._show_error()
@@ -530,6 +780,9 @@ class MainWindow(QMainWindow):
         self._refresh_controls()
 
     def _refresh_steps(self) -> None:
+        entry = self._jobs.entry(self._view_job)
+        tracker = entry.step_progress if entry is not None else self._step_progress
+        now = tracker.clock()
         colors = {
             "done": "#6ee7b7",
             "running": "#7dd3fc",
@@ -544,7 +797,8 @@ class MainWindow(QMainWindow):
                 if step == "download" and self._info and self._info.local_path
                 else f"step.{step}"
             )
-            item.setText(f"{index + 1:02d}  {self.text(key)}")
+            details = step_details(tracker.steps[step], state, now, self.text)
+            item.setText(f"{index + 1:02d}  {self.text(key)}\n{details}")
             icons = {
                 "done": QStyle.StandardPixmap.SP_DialogApplyButton,
                 "running": QStyle.StandardPixmap.SP_ArrowRight,
@@ -554,12 +808,19 @@ class MainWindow(QMainWindow):
             }
             item.setIcon(self.style().standardIcon(icons[state]) if state in icons else QIcon())
             item.setForeground(QBrush(QColor(colors.get(state, "#91a6be"))))
-            item.setToolTip(self.text(f"state.{state}"))
+            item.setToolTip(self.text(f"state.{state}") + "\n" + details)
             enabled = state != "waiting" or step == "source"
             item.setFlags(
                 Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
                 if enabled
                 else Qt.ItemFlag.NoItemFlags
+            )
+        if hasattr(self, "progress_metrics_label"):
+            meter = tracker.steps[self._current_stage]
+            self.progress_metrics_label.setText(
+                step_details(meter, self._states[self._current_stage], now, self.text).replace(
+                    "\n", " • "
+                )
             )
 
     def _select_step(self, step: str) -> None:
@@ -618,7 +879,16 @@ class MainWindow(QMainWindow):
             return
         duration = self._info.duration
         timing = f"{int(duration) // 60:02d}:{int(duration) % 60:02d}" if duration else "—"
-        self.info_label.setText(f"{self._info.title}  •  {self._info.site}  •  {timing}")
+        title = self._info.title
+        if self._info.media_kind == "album":
+            title = title.splitlines()[0][:180]
+        self.info_label.setText(f"{title}  •  {self._info.site}  •  {timing}")
+        if self._info.media_kind == "album":
+            self.info_label.setText(
+                self.info_label.text()
+                + "\n"
+                + self.text("album.source", count=self._info.image_count)
+            )
 
     def _refresh_result_label(self) -> None:
         if self._result:
@@ -678,10 +948,11 @@ class MainWindow(QMainWindow):
             and asr_allowed
         )
         self.browse_button.setEnabled(free)
-        self.settings_button.setEnabled(
-            free and licensed and not background and self._models_worker is None
-        )
+        self.settings_button.setEnabled(licensed and not self._closing)
         self.history_button.setEnabled(not self._closing and self._history_worker is None)
+        self.new_task_button.setEnabled(not self._closing)
+        self.research_button.setEnabled(licensed and not self._closing)
+        self.telegram_button.setEnabled(licensed and not self._closing)
         self.options_group.setEnabled(free)
         mode = self.mode_selector.currentData()
         self.options_hint.setText(
@@ -705,7 +976,26 @@ class MainWindow(QMainWindow):
         self.subtitle_style_selector.setEnabled(
             free and mode != "download" and self.embed_checkbox.isChecked()
         )
+        self.appearance_options_button.setEnabled(
+            free
+            and licensed
+            and mode != "download"
+            and self.embed_checkbox.isChecked()
+            and self.subtitle_style_selector.currentData() in {"burn", "overlay"}
+        )
+        self.appearance_result_button.setEnabled(
+            free
+            and licensed
+            and bool(self._result and self._result.segments)
+            and self.export_style_selector.currentData() in {"burn", "overlay"}
+        )
         self.quality_selector.setEnabled(free and not (self._info and self._info.local_path))
+        self.cover_options_button.setEnabled(free and licensed)
+        self.cover_result_button.setEnabled(free and licensed and self._result is not None)
+        self.album_images_button.setVisible(
+            bool(self._result and self._result.info.media_kind == "album")
+        )
+        self.album_images_button.setEnabled(free and self._result is not None)
         self.ollama_selector.setEnabled(
             free and mode == "translate" and self._models_worker is None
         )
@@ -716,10 +1006,20 @@ class MainWindow(QMainWindow):
         )
         self.editor.setEnabled(free)
         self.export_style_selector.setEnabled(free)
+        self.batch_button.setEnabled(licensed and not self._closing)
+        self.image_video_button.setEnabled(licensed and not self._closing)
+        self.clip_options_button.setEnabled(free and licensed)
+        self.clip_result_button.setEnabled(
+            free and licensed and self._result is not None and self._timeline_parts is None
+        )
+        self.video_edit_button.setEnabled(free and licensed and self._result is not None)
+        self.speakers_button.setEnabled(
+            free and licensed and bool(self._result and self.editor.rowCount())
+        )
         self.save_button.setEnabled(
             free
             and licensed
-            and bool(self._result and self._result.segments)
+            and self._result is not None
             and (
                 internet
                 or not self._audio_options.generate_voice
@@ -740,11 +1040,13 @@ class MainWindow(QMainWindow):
         self.add_another_button.setVisible(self._busy)
         self.add_another_button.setEnabled(not self._closing)
         for button in (self.add_row_button, self.remove_row_button, self.export_srt_button):
-            button.setEnabled(free and bool(self._result and self._result.segments))
+            button.setEnabled(free and bool(self._result and self.editor.rowCount()))
 
     @Slot(str)
     def _source_changed(self, value: str) -> None:
         self._persist_draft()
+        self._view_job = None
+        self._step_progress = StepTracker()
         self.preview.player.pause()
         self._probe_timer.stop()
         self._probe_token += 1
@@ -801,6 +1103,7 @@ class MainWindow(QMainWindow):
         self._error = None
         self._show_error()
         self._set_message("status.detecting")
+        self._step_progress.observe(Progress("source"))
         token = self._probe_token
         self._probe_worker = self._launch(
             "probe", token, lambda report, cancel: self._pipeline.downloader.probe(url, cancel)
@@ -827,7 +1130,11 @@ class MainWindow(QMainWindow):
     def _start_job(self) -> None:
         if self._busy or self._info is None or self._probe_worker:
             return
-        options = Options(
+        options = self._current_options()
+        self._enqueue_single(options)
+
+    def _current_options(self):
+        return Options(
             self.mode_selector.currentData(),
             self.target_selector.currentData(),
             self.embed_checkbox.isChecked(),
@@ -838,7 +1145,12 @@ class MainWindow(QMainWindow):
             self._audio_options
             if self.mode_selector.currentData() != "download"
             else AudioOptions(),
+            appearance=self._subtitle_appearance,
+            clip=self._clip_options,
+            overlay=self._overlay_options,
         )
+
+    def _enqueue_single(self, options):
         try:
             self._defaults = save_settings(
                 self._pipeline.root,
@@ -858,7 +1170,15 @@ class MainWindow(QMainWindow):
         self._resume_dir = None
         try:
             # Queued in the background: the user may add more videos right away.
-            job_id = self._jobs.enqueue(self._info, options, resume_dir)
+            source = self._step_progress.steps["source"]
+            job_id = self._jobs.enqueue(
+                self._info,
+                options,
+                resume_dir,
+                source_seconds=source.elapsed(self._step_progress.clock())
+                if source.known
+                else None,
+            )
         except (WorkflowError, OSError) as exc:
             self._error = (
                 exc
@@ -868,6 +1188,7 @@ class MainWindow(QMainWindow):
             self._show_error()
             return
         self._result = None
+        self._timeline_parts = None
         self._error = None
         self._show_error()
         self._show_job(job_id)
@@ -880,17 +1201,15 @@ class MainWindow(QMainWindow):
         if self._job_worker and self._job_worker.cancel.is_set():
             return
         self._states[event.stage] = event.state
+        self._step_progress.observe(event)
         self._refresh_steps()
         if event.state == "running":
             self._current_stage = event.stage
             self._select_step(event.stage)
         if event.message:
             self._set_message(event.message, **event.params)
-        if event.percent is None:
-            self.progress_bar.setRange(0, 0)
-        else:
-            self.progress_bar.setRange(0, 100)
-            self.progress_bar.setValue(event.percent)
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(self._step_progress.steps[event.stage].percent)
 
     @Slot(str, int, object)
     def _on_success(self, kind: str, token: int, value: object) -> None:
@@ -937,6 +1256,9 @@ class MainWindow(QMainWindow):
             if token != self._probe_token or self._closing:
                 return
             self._info = value
+            if value.media_kind == "album":
+                self.mode_selector.setCurrentIndex(self.mode_selector.findData("download"))
+            self._step_progress.observe(Progress("source", "done", 100))
             self._states.update(source="done", options="running")
             self._refresh_info()
             self._refresh_steps()
@@ -991,6 +1313,7 @@ class MainWindow(QMainWindow):
             return
         self._error = error
         if kind == "probe":
+            self._step_progress.observe(Progress("source", "error"))
             self._states["source"] = "error"
             self._set_message("status.detect_failed")
         else:
@@ -1000,6 +1323,7 @@ class MainWindow(QMainWindow):
             self._set_message(
                 "status.cancelled" if error.key == "status.cancelled" else "status.failed"
             )
+            self._step_progress.stop("cancelled" if error.key == "status.cancelled" else "error")
             self.progress_bar.setRange(0, 100)
         self._show_error()
         self._refresh_steps()
@@ -1034,16 +1358,22 @@ class MainWindow(QMainWindow):
 
     def _populate_editor(self) -> None:
         result = self._result
+        self._timeline_parts = None
+        self.preview.show()
         self._audio_options = result.options.audio
+        self._subtitle_appearance = result.options.appearance
+        self._clip_options = result.options.clip
+        self._overlay_options = result.options.overlay
         self._refresh_audio_summary()
         self._populating = True
         self.editor.blockSignals(True)
         self.editor.setRowCount(len(result.segments))
         self.editor.setVisible(bool(result.segments))
         self.editor_hint.setVisible(bool(result.segments))
-        self.save_button.setVisible(bool(result.segments))
+        self.save_button.setVisible(True)
         self.export_style_selector.setVisible(bool(result.segments))
         self.export_style_label.setVisible(bool(result.segments))
+        self.appearance_result_button.setVisible(bool(result.segments))
         self.export_style_selector.setCurrentIndex(
             self.export_style_selector.findData(
                 result.options.subtitle_style if result.options.embed_subtitles else "none"
@@ -1056,49 +1386,129 @@ class MainWindow(QMainWindow):
                 item = QTableWidgetItem(text)
                 if column == 0:
                     item.setData(Qt.ItemDataRole.UserRole, segment.id)
+                    item.setData(Qt.ItemDataRole.UserRole + 1, segment.speaker)
                 if column == 2:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.editor.setItem(row, column, item)
         self.editor.blockSignals(False)
         self._populating = False
         self._dirty = False
+        self._refresh_speaker_cells()
         exported_audio = result.options.audio.changed and result.export_path is not None
+        exported_video = result.export_path is not None
         self.preview.set_source(
-            result.export_path if exported_audio else result.video_path,
-            result.segments,
+            result.export_path if exported_video else result.video_path,
+            self._preview_segments(result.segments),
             exported_audio=exported_audio,
-            burned_subtitles=exported_audio
+            burned_subtitles=exported_video
             and result.options.embed_subtitles
             and result.options.subtitle_style in {"burn", "overlay"},
+            exported_video=exported_video,
         )
         self._refresh_result_label()
 
     @Slot()
     def _save_edits(self) -> None:
-        if self._busy or not self._result or not self._result.segments:
+        if self._busy or not self._result:
             return
         self.preview.player.pause()
         try:
-            segments = self._editor_segments()
+            segments = self._editor_segments() if self.editor.rowCount() else []
         except WorkflowError as exc:
             self._error = exc
             self._show_error()
             return
+        self._persist_draft()
         result = replace(
             self._result,
+            source_language=self._result.source_language or self._result.options.target_language,
             options=replace(
                 self._result.options,
+                mode="transcribe"
+                if self._result.options.mode == "download" and segments
+                else self._result.options.mode,
                 embed_subtitles=self.export_style_selector.currentData() != "none",
                 subtitle_style=self.export_style_selector.currentData()
                 if self.export_style_selector.currentData() != "none"
                 else self._result.options.subtitle_style,
                 audio=self._audio_options,
+                appearance=self._subtitle_appearance,
+                clip=self._clip_options,
+                overlay=self._overlay_options,
             ),
         )
         self._error = None
         self._show_error()
         # Re-exports share the export/narration slots with other background jobs.
-        self._show_job(self._jobs.enqueue_edit(result, segments))
+        self._show_job(self._jobs.enqueue_edit(result, segments, timeline=self._timeline_parts))
+
+    def _open_video_editor(self):
+        if self._busy or not self._result:
+            return
+        try:
+            self._licensing.require_access()
+            cues = self._editor_segments() if self.editor.rowCount() else []
+        except WorkflowError as error:
+            self._error = error
+            self._show_error()
+            return
+        self.preview.player.pause()
+        dialog = VideoEditorDialog(
+            replace(
+                self._result, options=replace(self._result.options, overlay=self._overlay_options)
+            ),
+            cues,
+            self._subtitle_appearance,
+            self._clip_options,
+            self.export_style_selector.currentData(),
+            self.text,
+            self,
+            parts=self._timeline_parts,
+        )
+        self._video_editor_dialog = dialog
+        try:
+            if dialog.exec() and dialog.saved is not None:
+                saved = dialog.saved
+                self._timeline_parts = saved["parts"]
+                self._subtitle_appearance = saved["appearance"]
+                self._clip_options = saved["clip"]
+                self.export_style_selector.setCurrentIndex(
+                    self.export_style_selector.findData(saved["style"])
+                )
+                self.editor.blockSignals(True)
+                self.editor.setRowCount(len(saved["cues"]))
+                for row, cue in enumerate(saved["cues"]):
+                    for column, value in enumerate(
+                        (f"{cue.start:.3f}", f"{cue.end:.3f}", cue.source_text, cue.text)
+                    ):
+                        item = QTableWidgetItem(value)
+                        if column == 0:
+                            item.setData(Qt.ItemDataRole.UserRole, cue.id)
+                            item.setData(Qt.ItemDataRole.UserRole + 1, cue.speaker)
+                        if column == 2:
+                            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                        self.editor.setItem(row, column, item)
+                self.editor.blockSignals(False)
+                self._refresh_speaker_cells()
+                self.editor.setVisible(bool(saved["cues"]))
+                self.editor_hint.show()
+                for widget in (
+                    self.export_style_selector,
+                    self.export_style_label,
+                    self.appearance_result_button,
+                ):
+                    widget.setVisible(bool(saved["cues"]))
+                self.preview.shutdown()
+                self.preview.hide()
+                self.editor_hint.setText(self.text("edit_video.pending"))
+                self._dirty = True
+                self._persist_draft()
+                self._refresh_controls()
+                if saved["export"]:
+                    self._save_edits()
+        finally:
+            self._video_editor_dialog = None
+            dialog.deleteLater()
 
     def _refresh_audio_summary(self) -> None:
         options = self._audio_options
@@ -1115,6 +1525,12 @@ class MainWindow(QMainWindow):
                 engine=self.text(f"voice.engine.{options.engine}"),
             )
         summary = self.text("voice.summary", original=original, narration=narration)
+        if options.music_path:
+            summary += "\n" + self.text(
+                "music.summary",
+                name=Path(options.music_path).name,
+                volume=round(options.music_volume * 100),
+            )
         self.audio_summary_options.setText(summary)
         # The summary shows the chosen settings; say so when the video on screen lacks narration
         # (not exported yet, or the last narrated export stopped and the old revision was kept).
@@ -1178,6 +1594,18 @@ class MainWindow(QMainWindow):
                 "license", 0, lambda report, cancel: self._licensing.refresh(cancel)
             )
 
+    def _open_support(self):
+        if self._support_dialog is None:
+            self._support_dialog = SupportDialog(self.text, self)
+            self._support_dialog.finished.connect(self._support_closed)
+            self._support_dialog.open()
+        else:
+            self._support_dialog.raise_()
+            self._support_dialog.activateWindow()
+
+    def _support_closed(self, _result):
+        self._support_dialog = None
+
     def _open_license(self):
         if self._busy or self._license_worker:
             return
@@ -1220,6 +1648,228 @@ class MainWindow(QMainWindow):
         if dialog.exec() and dialog.saved:
             self._audio_options = dialog.saved
             self._refresh_audio_summary()
+            self._editor_changed()
+
+    def _open_image_video(self):
+        if self._closing:
+            return
+        if self._image_video_dialog is not None:
+            self._image_video_dialog.showNormal()
+            self._image_video_dialog.raise_()
+            self._image_video_dialog.activateWindow()
+            return
+        try:
+            self._licensing.require_access()
+        except WorkflowError as error:
+            self._error = error
+            self._show_error()
+            return
+        dialog = ImageVideoDialog(
+            self._pipeline.root,
+            self._pipeline.speech,
+            self.text,
+            self,
+            gate=self._jobs.gate,
+            authorize=self._licensing.require_access,
+            models=[
+                self.ollama_selector.itemText(index)
+                for index in range(self.ollama_selector.count())
+            ],
+        )
+        self._image_video_dialog = dialog
+
+        def selected(path):
+            if not self._closing:
+                self._persist_draft()
+                self._open_job(path)
+
+        def finished(_result):
+            if self._image_video_dialog is dialog:
+                self._image_video_dialog = None
+            dialog.deleteLater()
+
+        dialog.selected_result.connect(selected)
+        dialog.finished.connect(finished)
+        dialog.show()
+
+    def _open_batch(self):
+        try:
+            self._licensing.require_access()
+        except WorkflowError as error:
+            self._error = error
+            self._show_error()
+            return
+        dialog = BatchDialog(self._current_options(), self._pipeline, self.text, self)
+        self._batch_dialog = dialog
+        dialog.submitted.connect(self._enqueue_batch)
+        try:
+            dialog.exec()
+        finally:
+            self._batch_dialog = None
+            dialog.deleteLater()
+
+    def _enqueue_batch(self, infos, options):
+        try:
+            self._licensing.require_access()
+            options.validate()
+            if any(not info.local_path for info in infos):
+                network_policy().require_internet()
+            if (
+                options.mode != "download"
+                and options.audio.generate_voice
+                and options.audio.engine == "edge"
+            ):
+                network_policy().require_internet()
+            accepted, failed = self._jobs.enqueue_many(infos, options)
+        except (WorkflowError, OSError) as error:
+            self._batch_dialog.status.setText(
+                self.text(error.key, **error.params)
+                if isinstance(error, WorkflowError)
+                else str(error)
+            )
+            return
+        remaining = [item.source for item in self._batch_dialog.items if item.info is None]
+        remaining += [info.local_path or info.url for info in failed]
+        if remaining:
+            # Disable submission to prevent duplicating the videos already queued.
+            self._batch_dialog._checked = None
+            self._batch_dialog.sources.clear()
+            self._batch_dialog.sources.setPlainText("\n".join(remaining))
+            self._batch_dialog.items = [
+                item for item in self._batch_dialog.items if item.source in remaining
+            ]
+            self._batch_dialog._show_items()
+            self._batch_dialog.status.setText(
+                self.text("batch.partial", count=len(accepted), failed=len(remaining))
+            )
+        else:
+            self._batch_dialog.accept()
+        self._set_message("batch.added", count=len(accepted))
+        if accepted:
+            self._show_job(accepted[0])
+
+    def _open_clip(self):
+        if self._busy:
+            return
+        editing = self._result is not None and self.pages.currentWidget() is self.result_page
+        info = self._result.info if editing else self._info
+        video = (
+            self._result.video_path
+            if editing
+            else (Path(info.local_path) if info and info.local_path else None)
+        )
+        dialog = ClipDialog(
+            self._clip_options,
+            self.text,
+            self,
+            duration=info.duration if info else None,
+            video=video,
+        )
+        self._clip_dialog = dialog
+        try:
+            if dialog.exec() and dialog.saved is not None:
+                self._clip_options = dialog.saved
+                self._editor_changed()
+        finally:
+            self._clip_dialog = None
+            dialog.deleteLater()
+
+    def _open_speakers(self):
+        if self._busy or not self._result or not self._result.segments:
+            return
+        try:
+            segments = self._editor_segments()
+        except WorkflowError as error:
+            self._error = error
+            self._show_error()
+            return
+        dialog = SpeakersDialog(self._audio_options, segments, self.text, self)
+        self._speakers_dialog = dialog
+        try:
+            if dialog.exec() and dialog.saved_audio is not None:
+                self._audio_options = dialog.saved_audio
+                for row in range(self.editor.rowCount()):
+                    cell = self.editor.item(row, 0)
+                    cell.setData(
+                        Qt.ItemDataRole.UserRole + 1,
+                        dialog.assignments.get(cell.data(Qt.ItemDataRole.UserRole), ""),
+                    )
+                self._refresh_speaker_cells()
+                self._editor_changed()
+        finally:
+            self._speakers_dialog = None
+            dialog.deleteLater()
+
+    def _refresh_speaker_cells(self):
+        was_blocked = self.editor.blockSignals(True)
+        profiles = {profile.id: profile.name for profile in self._audio_options.speakers}
+        for row in range(self.editor.rowCount()):
+            cell = self.editor.item(row, 0)
+            speaker = cell.data(Qt.ItemDataRole.UserRole + 1) if cell else ""
+            item = QTableWidgetItem(profiles.get(speaker, self.text("speakers.default")))
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.editor.setItem(row, 4, item)
+        self.editor.blockSignals(was_blocked)
+
+    def _preview_segments(self, segments):
+        if self._timeline_parts is not None:
+            return segments
+        if (
+            not self._result
+            or not self._result.export_path
+            or not self._result.options.clip.changed
+        ):
+            return segments
+        clip = self._result.options.clip
+        duration = self._result.info.duration or max(
+            clip.start + 1, clip.end or 0, max((cue.end for cue in segments), default=0)
+        )
+        return clip_segments(segments, clip, duration)
+
+    def _open_subtitle_appearance(self):
+        if self._busy:
+            return
+        editing = self._result is not None and self.pages.currentWidget() is self.result_page
+        if editing and self._timeline_parts is not None:
+            self._open_video_editor()
+            return
+        style = (
+            self.export_style_selector.currentData()
+            if editing
+            else self.subtitle_style_selector.currentData()
+        )
+        if style not in {"burn", "overlay"}:
+            return
+        sample, video, preview_time = "", None, None
+        if editing:
+            row = max(0, self.editor.currentRow())
+            if self.editor.item(row, 3) is not None:
+                sample = self.editor.item(row, 3).text()[:500]
+            video = self._result.video_path
+            if row < len(self._result.segments):
+                cue = self._result.segments[row]
+                preview_time = (cue.start + cue.end) / 2
+        elif self._info and self._info.local_path:
+            video = Path(self._info.local_path)
+        dialog = SubtitleAppearanceDialog(
+            self._subtitle_appearance,
+            style,
+            sample,
+            self.text,
+            video,
+            self,
+            clip=self._clip_options,
+            preview_time=preview_time,
+        )
+        self._appearance_dialog = dialog
+        try:
+            if dialog.exec() and dialog.saved is not None:
+                self._subtitle_appearance = dialog.saved
+                selector = self.export_style_selector if editing else self.subtitle_style_selector
+                selector.setCurrentIndex(selector.findData(dialog.saved_style))
+                self._editor_changed()
+        finally:
+            self._appearance_dialog = None
 
     @Slot()
     def _cancel_job(self) -> None:
@@ -1238,6 +1888,7 @@ class MainWindow(QMainWindow):
         self._view_job = None
         self._busy = False
         self._result = None
+        self._timeline_parts = None
         self._error = None
         self._log = []
         self.progress_log.clear()
@@ -1256,6 +1907,40 @@ class MainWindow(QMainWindow):
         if self._result:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._result.output_dir)))
 
+    def _open_album_images(self):
+        if not self._result:
+            return
+        folder = self._result.output_dir / "album"
+        if self._result.export_path is not None:
+            derived = self._result.export_path.parent / "album-images"
+            if derived.is_dir():
+                folder = derived
+        if folder.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def _open_video_overlay(self):
+        if self._busy or self._closing:
+            return
+        editing = self._result is not None and self.pages.currentWidget() is self.result_page
+        video = (
+            self._result.video_path
+            if editing
+            else (Path(self._info.local_path) if self._info and self._info.local_path else None)
+        )
+        self.preview.player.pause()
+        dialog = VideoOverlayDialog(
+            self._overlay_options, self.text, video, self, clip=self._clip_options
+        )
+        self._overlay_dialog = dialog
+        try:
+            if dialog.exec() and dialog.saved is not None:
+                self._overlay_options = dialog.saved
+                if editing:
+                    self._editor_changed()
+        finally:
+            self._overlay_dialog = None
+            dialog.deleteLater()
+
     @Slot()
     def _open_video(self) -> None:
         if self._result:
@@ -1264,10 +1949,80 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _open_publish(self) -> None:
-        """Semi-automatic posting: the user uploads and presses Post on the platform."""
+        """Prepare captions or manage automatic posting to connected accounts."""
         if self._busy:
             return
-        PublishDialog(self._result, self.text, self).exec()
+        result = self._result
+        if result and result.segments and self.pages.currentWidget() is self.result_page:
+            try:
+                result = replace(result, segments=self._editor_segments())
+            except WorkflowError as error:
+                self._error = error
+                self._show_error()
+                return
+        dialog = PublishDialog(
+            result,
+            self.text,
+            self,
+            root=self._pipeline.root,
+            gate=self._jobs.gate,
+            authorize=self._licensing.require_access,
+            discover=self._open_research,
+            publisher=self._social,
+        )
+        self._publish_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            self._publish_dialog = None
+            dialog.deleteLater()
+
+    def _open_telegram(self):
+        if self._telegram_dialog is None:
+            self._telegram_dialog = TelegramDialog(self._telegram, self.text, self)
+        self._telegram_dialog.show()
+        self._telegram_dialog.raise_()
+        self._telegram_dialog.activateWindow()
+
+    def _open_research(self, query=""):
+        if self._closing or self._research_dialog is not None:
+            return
+        dialog = ResearchDialog(
+            self._pipeline.root,
+            self.text,
+            self._publish_dialog or self,
+            query=query,
+            gate=self._jobs.gate,
+            authorize=self._licensing.require_access,
+        )
+        self._research_dialog = dialog
+        selected = []
+
+        def use_video(url):
+            selected.append(url)
+            dialog.accept()
+
+        dialog.selected_video.connect(use_video)
+
+        def use_hashtags(tags):
+            if self._publish_dialog:
+                current = self._publish_dialog.hashtag_input.text()
+                self._publish_dialog.hashtag_input.setText(
+                    " ".join(normalize_hashtags(current + " " + " ".join(tags)))
+                )
+                dialog.accept()
+
+        dialog.selected_hashtags.connect(use_hashtags)
+        try:
+            dialog.exec()
+        finally:
+            self._research_dialog = None
+            dialog.deleteLater()
+        if selected and not self._closing:
+            if self._publish_dialog:
+                self._publish_dialog.reject()
+            self._new_video()
+            self.source_input.setText(selected[0])
 
     @Slot(int)
     def _change_language(self, index: int) -> None:
@@ -1278,6 +2033,22 @@ class MainWindow(QMainWindow):
         self._retranslate_ui()
         if self._tasks_dialog is not None:
             self._tasks_dialog.retranslate()
+        if self._appearance_dialog is not None:
+            self._appearance_dialog.retranslate()
+        if self._overlay_dialog is not None:
+            self._overlay_dialog.retranslate()
+        for dialog in (self._research_dialog, self._publish_dialog):
+            if dialog is not None:
+                dialog.retranslate()
+        for dialog in (
+            self._clip_dialog,
+            self._speakers_dialog,
+            self._batch_dialog,
+            self._video_editor_dialog,
+            self._image_video_dialog,
+        ):
+            if dialog is not None:
+                dialog.retranslate()
         if self._tray is not None:
             for action, key in self._tray_actions:
                 action.setText(self.text(key))
@@ -1345,12 +2116,31 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _open_settings(self) -> None:
-        dialog = SettingsDialog(self._pipeline.root, self._defaults, self.text, self)
-        if dialog.exec() and dialog.saved:
-            self._defaults = dialog.saved
-            self.model_selector.setCurrentText(dialog.saved.whisper_model)
-            self.ollama_selector.setCurrentText(dialog.saved.ollama_model)
-            self._refresh_models()
+        try:
+            current = load_settings(self._pipeline.root)
+        except WorkflowError as error:
+            self._error = error
+            self._show_error()
+            return
+        read_only = bool(
+            self._busy or self._jobs.any_active() or self._jobs.any_threads() or self._models_worker
+        )
+
+        def runtime():
+            return getattr(self._pipeline.transcriber, "runtime_info", None)
+
+        dialog = SettingsDialog(
+            self._pipeline.root, current, self.text, self, read_only=read_only, runtime_info=runtime
+        )
+        self._settings_dialog = dialog
+        try:
+            if dialog.exec() and dialog.saved:
+                self._defaults = dialog.saved
+                self.model_selector.setCurrentText(dialog.saved.whisper_model)
+                self.ollama_selector.setCurrentText(dialog.saved.ollama_model)
+                self._refresh_models()
+        finally:
+            self._settings_dialog = None
 
     @Slot()
     def _open_history(self) -> None:
@@ -1370,8 +2160,11 @@ class MainWindow(QMainWindow):
     def _open_job(self, directory: Path) -> None:
         self._persist_draft()
         directory = Path(directory)
-        if self._jobs.is_active(directory.name):
-            # Running or queued in the background: follow its live progress.
+        pending = self._jobs.entry(directory.name)
+        if self._jobs.is_active(directory.name) or (
+            pending is not None and pending.kind == "edit" and pending.status in RESUMABLE
+        ):
+            # Include interrupted re-exports instead of showing their older completed revision.
             self._show_job(directory.name)
             return
         try:
@@ -1384,6 +2177,9 @@ class MainWindow(QMainWindow):
         self._show_error()
         self._view_job = directory.name
         self._busy = False
+        self._audio_options = result.options.audio
+        self._subtitle_appearance = result.options.appearance
+        self._overlay_options = result.options.overlay
         self._info = result.info
         self.source_input.blockSignals(True)
         self.source_input.setText(result.info.url)
@@ -1410,6 +2206,8 @@ class MainWindow(QMainWindow):
         )
         self._states = {step: "waiting" for step in STEPS}
         self._states.update(source="done", options="done")
+        self._step_progress = StepTracker()
+        self._step_progress.restore(result.timings, self._states)
         self._refresh_info()
         self._pipeline.last_job_dir = directory
         if result.status == "completed":
@@ -1419,6 +2217,7 @@ class MainWindow(QMainWindow):
                 self._states.update(transcribe="skipped", translate="skipped", subtitles="skipped")
             elif result.options.mode == "transcribe":
                 self._states["translate"] = "skipped"
+            self._step_progress.restore(result.timings, self._states)
             self._populate_editor()
             self._restore_draft()
             self._set_message(
@@ -1452,9 +2251,7 @@ class MainWindow(QMainWindow):
 
     def _resumable_view(self) -> bool:
         entry = self._jobs.entry(self._view_job)
-        return bool(
-            entry and entry.kind == "run" and entry.status in {"paused", "failed", "cancelled"}
-        )
+        return bool(entry and entry.status in {"paused", "failed", "cancelled"})
 
     def _editor_segments(self) -> list[Segment]:
         if not self.editor.rowCount():
@@ -1468,6 +2265,7 @@ class MainWindow(QMainWindow):
                     float(self.editor.item(row, 1).text().replace(",", ".")),
                     self.editor.item(row, 2).text(),
                     self.editor.item(row, 3).text(),
+                    self.editor.item(row, 0).data(Qt.ItemDataRole.UserRole + 1) or "",
                 )
                 item.validate(row + 1)
                 segments.append(item)
@@ -1483,7 +2281,7 @@ class MainWindow(QMainWindow):
         self._dirty = True
         self._draft_timer.start()
         try:
-            self.preview.set_segments(self._editor_segments())
+            self.preview.set_segments(self._preview_segments(self._editor_segments()))
         except WorkflowError:
             pass
 
@@ -1501,6 +2299,7 @@ class MainWindow(QMainWindow):
             rows.append(
                 {
                     "id": self.editor.item(row, 0).data(Qt.ItemDataRole.UserRole),
+                    "speaker": self.editor.item(row, 0).data(Qt.ItemDataRole.UserRole + 1) or "",
                     "values": [self.editor.item(row, column).text() for column in range(4)],
                 }
             )
@@ -1512,6 +2311,12 @@ class MainWindow(QMainWindow):
                     "job_dir": str(self._result.output_dir.resolve()),
                     "revision": str(self._result.json_path),
                     "rows": rows,
+                    "audio": asdict(self._audio_options),
+                    "appearance": asdict(self._subtitle_appearance),
+                    "clip": asdict(self._clip_options),
+                    "overlay": asdict(self._overlay_options),
+                    "export_style": self.export_style_selector.currentData(),
+                    "timeline_parts": self._timeline_parts,
                 },
             )
         except OSError as exc:
@@ -1535,17 +2340,48 @@ class MainWindow(QMainWindow):
             ):
                 return
             self.editor.blockSignals(True)
+            audio = audio_options(data["audio"]) if "audio" in data else self._result.options.audio
+            appearance = (
+                SubtitleAppearance(**data["appearance"])
+                if "appearance" in data
+                else self._result.options.appearance
+            )
+            audio.validate()
+            appearance.validate()
+            self._audio_options, self._subtitle_appearance = audio, appearance
+            self._clip_options = ClipOptions(**data.get("clip", asdict(self._result.options.clip)))
+            self._clip_options.validate()
+            self._overlay_options = VideoOverlay(
+                **data.get("overlay", asdict(self._result.options.overlay))
+            )
+            self._overlay_options.validate()
+            self._timeline_parts = (
+                validate_parts(data["timeline_parts"])
+                if data.get("timeline_parts") is not None
+                else None
+            )
+            if self._timeline_parts is not None:
+                self.preview.shutdown()
+                self.preview.hide()
+                self.editor_hint.setText(self.text("edit_video.pending"))
+            if data.get("export_style") in {"burn", "overlay", "soft", "none"}:
+                self.export_style_selector.setCurrentIndex(
+                    self.export_style_selector.findData(data["export_style"])
+                )
+            self._refresh_audio_summary()
             self.editor.setRowCount(len(data["rows"]))
             for row, item in enumerate(data["rows"]):
                 for column, value in enumerate(item["values"]):
                     cell = QTableWidgetItem(value)
                     if column == 0:
                         cell.setData(Qt.ItemDataRole.UserRole, item["id"])
+                        cell.setData(Qt.ItemDataRole.UserRole + 1, item.get("speaker", ""))
                     if column == 2:
                         cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
                     self.editor.setItem(row, column, cell)
+            self._refresh_speaker_cells()
             self._dirty = True
-        except (OSError, ValueError, TypeError, KeyError):
+        except (OSError, ValueError, TypeError, KeyError, WorkflowError):
             return
         finally:
             self.editor.blockSignals(False)
@@ -1579,6 +2415,7 @@ class MainWindow(QMainWindow):
             self.editor.setItem(row, column, cell)
         self.editor.blockSignals(False)
         self.editor.setCurrentCell(row, 3)
+        self._refresh_speaker_cells()
         self._editor_changed()
 
     @Slot()
@@ -1592,7 +2429,12 @@ class MainWindow(QMainWindow):
         if column not in {0, 1}:
             return
         try:
-            self.preview.seek_to(float(self.editor.item(row, 0).text().replace(",", ".")))
+            offset = (
+                self._result.options.clip.start if self._result and self._result.export_path else 0
+            )
+            self.preview.seek_to(
+                max(0, float(self.editor.item(row, 0).text().replace(",", ".")) - offset)
+            )
         except (ValueError, AttributeError):
             pass
 
@@ -1601,7 +2443,13 @@ class MainWindow(QMainWindow):
         from video_ai_studio.media.subtitles import render_srt
 
         try:
-            content = render_srt(self._editor_segments())
+            segments = self._editor_segments()
+            if self._clip_options.changed:
+                duration = self._result.info.duration or max(
+                    self._clip_options.end or 0, max(cue.end for cue in segments)
+                )
+                segments = clip_segments(segments, self._clip_options, duration)
+            content = render_srt(segments)
         except WorkflowError as exc:
             self._error = exc
             self._show_error()
@@ -1636,6 +2484,9 @@ class MainWindow(QMainWindow):
             self._finish_view(entry)
             self._restore_draft()
         else:
+            self._result = None
+            self._error = None
+            self._show_error()
             self._render_job(entry)
             if entry.error is not None and not entry.active:
                 self._error = entry.error
@@ -1646,8 +2497,7 @@ class MainWindow(QMainWindow):
         self._states = dict(entry.states)
         self._current_stage = entry.stage
         self._refresh_steps()
-        if entry.active:
-            self._select_step(entry.stage)
+        self._select_step(entry.stage)
         if entry.status == "queued":
             self._message = ("queue.waiting", {"position": self._jobs.position(entry.job_id)})
         else:
@@ -1661,11 +2511,8 @@ class MainWindow(QMainWindow):
         else:
             self._log = list(entry.log)
             self._render_log()
-        if entry.active and entry.percent is None:
-            self.progress_bar.setRange(0, 0)
-        else:
-            self.progress_bar.setRange(0, 100)
-            self.progress_bar.setValue(entry.percent or 0)
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(entry.percent or 0)
 
     def _finish_view(self, entry: JobEntry) -> None:
         """Show a finished job's result, as the single-job window used to."""
@@ -1818,10 +2665,26 @@ class MainWindow(QMainWindow):
         super().paintEvent(event)
 
     def closeEvent(self, event) -> None:
-        if not self._closing and self._ask_on_close and self._jobs.any_active():
+        bot_active = self._telegram is not None and self._telegram.running
+        social_active = self._social is not None and self._social.pending()
+        if (
+            not self._closing
+            and self._ask_on_close
+            and (self._jobs.any_active() or bot_active or social_active)
+        ):
+
+            def close_text(key, **params):
+                if social_active and key in {"close.body_tray", "close.body_minimize"}:
+                    return self.text("social.close_hint")
+                if bot_active and key == "close.title":
+                    return self.text("telegram.close_title")
+                if bot_active and key in {"close.body_tray", "close.body_minimize"}:
+                    return self.text("telegram.close_hint")
+                return self.text(key, **params)
+
             choice = ask_close_choice(
                 self,
-                self.text,
+                close_text,
                 self._jobs.active_count(),
                 QSystemTrayIcon.isSystemTrayAvailable(),
             )
@@ -1833,7 +2696,35 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self._license_timer.stop()
+        self._closing = True
+        content_busy = False
+        for dialog in (
+            self._research_dialog,
+            self._publish_dialog,
+            getattr(self._publish_dialog, "_social_dialog", None),
+            self._telegram_dialog,
+            self._image_video_dialog,
+        ):
+            if dialog is not None:
+                content_busy = content_busy or dialog.busy
+                dialog.reject()
+        if content_busy:
+            event.ignore()
+            QTimer.singleShot(100, self.close)
+            return
         self._license_poll.stop()
+        if self._social is not None:
+            self._social.shutdown()
+            if self._social.busy:
+                event.ignore()
+                QTimer.singleShot(100, self.close)
+                return
+        if self._telegram is not None:
+            self._telegram.shutdown()
+            if self._telegram.busy:
+                event.ignore()
+                QTimer.singleShot(100, self.close)
+                return
         self._persist_draft()
         self.preview.shutdown()
         if self._jobs.any_active() or self._jobs.any_threads():

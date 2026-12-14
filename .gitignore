@@ -12,6 +12,7 @@ dist/
 
 # Private configuration and secrets
 .private/
+/config/
 *.license-private.pem
 *-private.pem
 *.pfx
@@ -19,7 +20,10 @@ dist/
 apps-script-properties.json
 admin-properties.json
 settings.bin
+cookies*.txt
+*.cookies.txt
 config.json
+ideas.json
 .env
 .env.*
 !.env.example
@@ -31,6 +35,7 @@ config.json
 !/models/README.md
 /cache/*
 !/cache/README.md
+/runtimes/
 /logs/*
 !/logs/README.md
 *.log

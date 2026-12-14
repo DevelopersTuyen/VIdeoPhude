@@ -87,7 +87,7 @@ def test_real_download_mux_and_reexport_preserve_source(tmp_path, monkeypatch):
         previous_srt = updated.subtitle_path.read_bytes()
         previous_json = updated.json_path.read_bytes()
 
-        def failed_export(*args):
+        def failed_export(*args, **kwargs):
             raise WorkflowError("error.export", detail="controlled export failure")
 
         monkeypatch.setattr("video_ai_studio.services.pipeline.mux_subtitles", failed_export)
