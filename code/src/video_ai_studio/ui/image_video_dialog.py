@@ -6,7 +6,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QDateTime, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QMenu,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -91,6 +92,12 @@ class ImageVideoDialog(ContentTaskDialog):
         self.open_project_button = self._button("image_video.open_project", self._open_project)
         self.save_project_button = self._button("image_video.save_project", self._save_project)
         header.addWidget(self.open_project_button)
+        self.recent_menu = QMenu(self)
+        self.recent_menu.aboutToShow.connect(self._list_recent)
+        self.recent_button = QPushButton()
+        self.recent_button.setMenu(self.recent_menu)
+        self._bindings.append((self.recent_button.setText, "image_video.recent"))
+        header.addWidget(self.recent_button)
         header.addWidget(self.save_project_button)
         outer.addLayout(header)
         self.editor_panel = QWidget()
@@ -772,6 +779,7 @@ class ImageVideoDialog(ContentTaskDialog):
         self.editor_panel.setEnabled(free)
         self.title.setEnabled(free)
         self.open_project_button.setEnabled(free)
+        self.recent_button.setEnabled(free)
         self.new_project_button.setEnabled(free)
         self.save_project_button.setEnabled(free)
         self.stop_button.setEnabled(self.busy and not self._pending_close)
@@ -839,16 +847,91 @@ class ImageVideoDialog(ContentTaskDialog):
         except OSError as error:
             self._show_error(WorkflowError("error.draft", detail=str(error)))
 
-    def _load_draft(self):
+    def _load_draft(self, path=None):
         try:
-            data = json.loads(self._draft.read_text(encoding="utf8"))
+            data = json.loads((path or self._draft).read_text(encoding="utf8"))
             self._project = image_project(data)
             if data.get("directory"):
                 directory = Path(data["directory"]).resolve()
                 if directory.is_relative_to(load_settings(self.root).output_dir):
                     self._directory = directory
+            return True
         except (OSError, ValueError, TypeError, KeyError, WorkflowError):
-            pass
+            return False
+
+    def start_from_images(self, paths):
+        """Photos handed over by another function open in their own project."""
+        if self.busy:
+            raise WorkflowError("content.waiting")
+        if self._project.scenes:
+            self._new_project()
+            if self._project.scenes:
+                return  # The current project could not be saved, so it was kept.
+        self.add_images(paths)
+
+    @property
+    def _drafts_folder(self):
+        return self.root / "cache" / "image-project-drafts"
+
+    def _list_recent(self):
+        self.recent_menu.clear()
+        rows = []
+        for path in self._drafts_folder.glob("*.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf8"))
+                project = data["project"]
+                rows.append(
+                    (path.stat().st_mtime, str(project["title"]), len(project["scenes"]), path)
+                )
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        for stamp, title, count, path in sorted(rows, key=lambda row: row[0], reverse=True)[:20]:
+            when = QDateTime.fromSecsSinceEpoch(int(stamp)).toString("dd/MM/yyyy HH:mm")
+            action = self.recent_menu.addAction(
+                self.text("image_video.recent_item", title=title, count=count, when=when).replace(
+                    "&", "&&"
+                )
+            )
+            action.triggered.connect(lambda _=False, draft=path: self._open_recent(draft))
+        if not rows:
+            self.recent_menu.addAction(self.text("image_video.recent_empty")).setEnabled(False)
+
+    def _open_recent(self, path):
+        if self.busy or not self._stash():
+            return
+        self.player.stop()
+        self.player.setSource(QUrl())
+        previous, self._directory = self._directory, None
+        if not self._load_draft(path):
+            self._directory = previous
+            self._show_error(WorkflowError("image_video.invalid"))
+            return
+        # It is the working draft now and will be set aside again by the next switch.
+        path.unlink(missing_ok=True)
+        self._result = self._preview_paths = None
+        self._status_message = ("image_video.hint", {})
+        self._populate()
+        self._save_draft()
+        self._reload_preview()
+
+    def _stash(self):
+        """Set the current project aside so switching never loses it."""
+        if not (self._project.scenes or self._project.base or self._project.background):
+            return True
+        try:
+            self._drafts_folder.mkdir(parents=True, exist_ok=True)
+            write_json(
+                self._drafts_folder / f"{uuid4().hex}.json",
+                {
+                    "version": 1,
+                    "project": asdict(self._values()),
+                    "directory": str(self._directory) if self._directory else None,
+                },
+            )
+            return True
+        except OSError as error:
+            self._show_error(WorkflowError("error.draft", detail=str(error)))
+            return False
 
     def _save_project(self):
         path, _ = QFileDialog.getSaveFileName(
@@ -865,20 +948,7 @@ class ImageVideoDialog(ContentTaskDialog):
             return
         self.player.stop()
         self.player.setSource(QUrl())
-        try:
-            if self._project.scenes or self._project.base or self._project.background:
-                folder = self.root / "cache" / "image-project-drafts"
-                folder.mkdir(parents=True, exist_ok=True)
-                write_json(
-                    folder / f"{uuid4().hex}.json",
-                    {
-                        "version": 1,
-                        "project": asdict(self._values()),
-                        "directory": str(self._directory) if self._directory else None,
-                    },
-                )
-        except OSError as error:
-            self._show_error(WorkflowError("error.draft", detail=str(error)))
+        if not self._stash():
             return
         self._project = comment_layout(
             ImageVideoProject(

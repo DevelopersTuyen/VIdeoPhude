@@ -10,6 +10,7 @@ from video_ai_studio.media.clips import frame_size
 from video_ai_studio.media.subtitles import _run_export, ffmpeg_executable
 
 FPS = 30
+TIMELINE_VERSION = 2
 
 
 def load_image(path, *, maximum=None):
@@ -137,6 +138,9 @@ def join_stills(directory, entries, output, cancel, report=None):
         "-loglevel",
         "error",
         "-y",
+        # Keep the video origin at zero. Otherwise concat offsets it by AAC's
+        # negative priming timestamp and CFR caption export duplicates a frame.
+        "-copyts",
         "-f",
         "concat",
         "-safe",

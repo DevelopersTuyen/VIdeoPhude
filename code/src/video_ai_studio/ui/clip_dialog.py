@@ -55,7 +55,7 @@ class ClipPreview(QWidget):
             else:
                 crop = width / ratio
                 source = QRectF(0, (height - crop) * self.options.position_y / 100, width, crop)
-        elif self.options.framing == "fit":
+        elif self.options.framing in {"fit", "blur"}:
             fit = min(target.width() / width, target.height() / height)
             target = QRectF(
                 target.center().x() - width * fit / 2,
@@ -117,7 +117,7 @@ class ClipDialog(BrandedDialog):
         self.to_end.setChecked(options.end is None)
         form.addRow(self.to_end)
         self.aspect = self._combo(("original", "9:16", "1:1", "16:9"), options.aspect)
-        self.framing = self._combo(("fit", "crop"), options.framing)
+        self.framing = self._combo(("fit", "blur", "crop"), options.framing)
         self.size = QComboBox()
         for size in (480, 720, 1080):
             self.size.addItem(str(size), size)
@@ -225,7 +225,9 @@ class ClipDialog(BrandedDialog):
                 value = combo.itemData(index)
                 combo.setItemText(
                     index,
-                    self.text("clip." + value) if value in {"original", "fit", "crop"} else value,
+                    self.text("clip." + value)
+                    if value in {"original", "fit", "blur", "crop"}
+                    else value,
                 )
 
     def _decoded(self, kind, token, value):

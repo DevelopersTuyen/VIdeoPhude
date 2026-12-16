@@ -1,5 +1,139 @@
 # Trạng thái dự án
 
+## Tạo video ba bước — source local 2026-12-16
+
+Đã tách Mẫu và nhân vật → Nội dung → Xem và chỉnh. Mỗi bước có một nút chính,
+menu Dự án giữ mở/lưu/tập mới, cài công cụ và thao tác thủ công thu gọn; ô nhập nội dung có diện tích riêng.
+Tạo video đi liền đến preview cho cả ảnh và hoạt hình; cập nhật khi sửa, duyệt bằng thao tác rõ ràng,
+giữ cảnh đã lưu để tiếp tục khi lỗi. Mở dự án giữ nguyên cấu hình giọng để khôi phục preview cũ đúng.
+Đã xem native VI/EN/980×760/800×600 với video 3D đã dựng thật, sửa lời làm nút đổi đúng trạng thái.
+Hướng dẫn `70-creation-simple-ui.md`; số kiểm chứng chốt ở `13-validation.md`.
+Chốt trước Git: **1241 test đạt**, Ruff/format 265 file và staged diff check đạt.
+Không build product trong đợt này; mã nguồn được chuẩn bị đẩy Git theo yêu cầu.
+
+## Nối chức năng và Shorts tự động — source local 2026-12-16
+
+Các chức năng khai báo loại nội dung nhận được (`domain/flow.py`); ô nhập, kéo thả, trang kết quả, Shorts và Tác vụ
+tự đưa ra việc làm tiếp. Shorts có một nút chạy từ tệp/link đến các clip đã xuất; AI tự quyết số đoạn/độ dài,
+giữ đoạn người dùng, bỏ riêng phần AI lỗi. Đăng/lên lịch nhiều video, mỗi video một bài, vẫn cần tích đồng ý.
+Sửa kèm: ảnh sản phẩm không cần model tạo ảnh; không ghi đè lời đã sửa; mở lại dự án ảnh cũ;
+hàng loạt kiểm tra 4 link cùng lúc, đổi tùy chọn không kiểm tra lại, giữ danh sách dở.
+Hồi quy 1217 test đạt; Ruff/format 265 file đạt. Chạy thật `qwen3.5:4b` + FFmpeg trên video dựng thử 2 phút 22 giây
+(lời thoại nhập sẵn, không qua Whisper): 3/3 lượt cuối ra đủ 3 chủ đề, 100–185 giây mỗi lượt.
+Chưa thử trên video thật dài của khách và chưa đăng thật nhiều video. Hướng dẫn và phần còn lại:
+`69-linked-functions.md`. Chưa build/commit/push.
+
+## Hồ sơ bộ phim và tập — source local 2026-12-16
+
+Đã có thư viện hồ sơ nhân vật/bộ phim local, mẫu Vịt Báo–Heo Lươn–Chó Khịa đúng dữ liệu người dùng,
+mặc định 3D/dọc 9:16/60 giây. UI có hồ sơ nhiều tab, chọn bộ phim, tạo tập đánh số/tên và lưu nháp riêng,
+áp dụng vào tập đang chỉnh. Mỗi tập giữ snapshot, sửa thư viện không đổi tập cũ; không mất lời khi tạo tập tiếp.
+AI nhận hồ sơ/số tập và ánh xạ tên–vai; kịch bản có mốc bỏ nhãn người nói nhưng giữ lời/cười,
+động tác và nhãn tên 2D dùng đúng tên trong hồ sơ. Dự án cũ/hash duyệt giữ tương thích; VI/EN tại chỗ.
+16 test mới, nhóm nền 71 test và hồi quy **1216 test** đạt; Ruff/format 260 file đạt.
+Đã xem native UI VI/EN/800×600; parse plan 60 giây offline và clip nhãn tên 2D 1 giây thật đạt.
+Số kiểm chứng/artifact chốt tại `13-validation.md`.
+Hướng dẫn `68-series-and-character-profiles.md`. Hồ sơ cách nói hiện hướng dẫn viết thoại;
+chưa tạo model ngoại hình hoặc giọng diễn xuất/phân vai/lip-sync. Chưa build/push.
+
+## Thư viện nhân vật 2D/3D — source local 2026-12-16
+
+Đã sửa đúng phạm vi người dùng: thư viện chung **30 mẫu**, gồm 24 bố cục ảnh và 3 mẫu nhân vật 2D,
+3 mẫu nhân vật 3D. Có PNG/GIF chuyển động thật, xem mẫu không cần model, chọn mẫu tự chuyển đúng chế độ.
+2D: sân vườn/lớp học/không gian; 3D: sân vườn/sân khấu/mặt trăng, cùng bộ Vịt–Heo–Chó dựng sẵn.
+Blender 4.5.3 cài riêng có SHA/staging/smoke/kiểm tra, không đổi Python/Whisper. Dựng 3D EEVEE thật,
+nhận JSON giới hạn, giữ worker/cancel/WAV/cảnh/revision/duyệt. VI/EN tại chỗ; native gallery/mode đã xem.
+Đã xuất 2 cảnh 3D với giọng VieNeu offline và phụ đề: **10,00 giây/300 frame/480×854** trên Intel Iris Xe.
+Đã sửa lệch một frame khi ghép AAC; giữ cảnh đã dựng, đổi timeline version để làm mới bước ghép.
+Kiểm chứng/test chốt ở `13-validation.md`, hướng dẫn `67-animated-template-library.md`.
+Hồi quy 1194 test đạt; sau chốt prompt bối cảnh/6 test mới, nhóm 85 test đạt; Ruff/format 256 file đạt.
+Phạm vi là thư viện bối cảnh/nhân vật/động tác có sẵn; chưa sinh nhân vật/chuyển động tùy ý,
+chưa phân giọng theo vai hoặc lip-sync, chưa nghiệm thu máy khách. Chưa build/push.
+
+## Thư viện mẫu mở rộng — source local 2026-12-16
+
+Đã tăng từ 5 lên **24 mẫu bố cục**, chia 7 nhóm theo nhu cầu bán hàng/kể chuyện/kiến thức/review/
+phong cách sống/minh họa/bản tin. Có tìm không dấu, lọc nhóm, đếm kết quả, mô tả và ảnh xem trước thật.
+19 mẫu mới có bố cục dựng ảnh riêng, 5 kiểu chuyển động ảnh; giữ ID cũ và áp dụng vào pipeline xuất hiện có.
+Thumbnail chạy worker/có cache, đóng chờ an toàn, Việt–Anh đổi tại chỗ. Đã xem UI 1000×760 và 800×600.
+Đã kiểm đủ 24 bố cục trên 3 tỉ lệ, giọng/phụ đề/ảnh bìa/revision và vùng chữ phía trên phụ đề.
+Hồi quy 1172 test đạt; nhóm chốt sau chỉnh vùng phụ đề 73 test đạt; Ruff/format 252 file đạt.
+Hướng dẫn `65-template-library.md`; kết quả chốt `13-validation.md`. Chưa build/push.
+
+## Đã nối hoạt hình 2D theo mẫu vào ứng dụng (2026-12-15, source local)
+
+Tạo video có thêm chế độ **Hoạt hình 2D mẫu · Vịt–Heo–Chó** riêng với video từ ảnh.
+Nhân vật SVG có rig và diễn xuất theo từng cảnh; UI cho chỉnh động tác, lời thoại và thời lượng.
+Kịch bản có thời gian/hành động/lời thoại đọc trực tiếp để giữ lời, ý tưởng tự do dùng AI local;
+động tác rõ ràng được đối chiếu với thư viện Việt/Anh, không chạy mã AI sinh ra.
+Tự dựng bản xem trước, người dùng duyệt sau; giữ WAV/cảnh đã dựng và không dựng lại chỉ vì bấm duyệt.
+Bộ cài LumReels đã tải/cài và dựng thử trên máy; có thử lại khi Windows tạm khóa tệp.
+Đã dựng bài xúc xích thật: 30 giây/900 frame, 6 lời giữ nguyên; đã xem hình và kiểm cử động/thức ăn/lửa.
+Hồi quy 1159 test đạt, nhóm chốt sau tối ưu 59 test đạt; Ruff/format 250 file đạt.
+Chưa build product/push đợt này. Phạm vi là bộ ba nhân vật/cảnh mẫu, chưa có 3D hoặc sinh video tự do.
+Hướng dẫn `64-actor-animation-2d.md`; số kiểm tra và artifact chốt trong `13-validation.md`.
+
+## Hiệu chỉnh phạm vi — cần hoạt hình nhân vật 2D/3D (2026-12-15)
+
+Người dùng xác nhận muốn nhân vật đi lại/ăn/ngã/chạy/phun lửa trong cảnh 2D/3D.
+Video từ ảnh có zoom/pan **không đáp ứng** yêu cầu này. Chưa gọi luồng đó là đã hoàn thiện.
+
+Đã thêm lựa chọn tạo ảnh local: DreamShaper 8 LCM + stable-diffusion.cpp riêng CPU/Vulkan,
+5 mẫu bố cục xem trước, tự chia cảnh/tạo ảnh, tạo lại ảnh lẻ, lưu và tiếp tục, thời lượng từng cảnh.
+Đã chạy ý tưởng→ảnh→giọng→MP4 11,81 giây với 0 ảnh đầu vào; không dùng cloud.
+Bài người dùng Vụ trộm xúc xích: 6 cảnh × 5 giây, giữ lời, MP4 30,04 giây;
+hình ảnh **không đạt** giữ đúng Vịt Đỏ Đen/Heo Đen/Chó Vàng và chưa phải diễn hoạt nhân vật.
+Đã lưu video/bảng ảnh/đánh giá để xem. Bản thử 2D có rig sau đó đã được nối vào ứng dụng theo mục trên,
+với AI local và thư viện động tác. Chưa có 3D/sinh video tự do đã nghiệm thu.
+Chi tiết `63-local-images-and-templates.md`; chưa build product hoặc đẩy Git.
+
+## Nguồn local — LumReels chuyển động và video dài → Shorts (2026-12-15, chưa build)
+
+Đã nối ba chuyển động LumReels vào hồ sơ kênh của màn Tạo video từ ý tưởng/sản phẩm.
+Bộ tải ghim phiên bản/SHA, cài runtime riêng và dựng thử; không đổi dependency Python,
+không chạy HTML/JS do AI sinh. Ảnh tĩnh vẫn là mặc định, không cần cài thêm.
+Đã chạy bộ cài thật và CreationService với VieNeu Adam bựa + LumReels + phụ đề thành MP4.
+
+Đã có Video dài → Shorts ở trang bắt đầu và phần công cụ hình ảnh của kết quả.
+Dùng lại cue đã hoàn thành hoặc nhận dạng có checkpoint; AI local chọn đúng ID câu,
+cho sửa mốc/tiêu đề/caption/hashtag, xem thử riêng rồi xuất các đoạn được chọn.
+Giữ từng clip hoàn thành khi hủy, lưu dự án gần đây, không đè revision và bộ nội dung đăng đã sửa.
+Khung hình/model thu gọn, VI/EN đổi tại chỗ, chạy worker và đóng chờ an toàn.
+
+Đã thử Whisper base + Qwen 3.5 4B thật chọn và xuất clip từ mẫu VieNeu/LumReels;
+không coi mẫu ngắn là benchmark video dài. Bằng chứng/số kiểm tra chốt ở `13-validation.md`.
+Lượt toàn bộ **1131 test đạt**, nhóm chốt dùng chung Whisper **68 test đạt**,
+nhóm renderer/cảnh ảnh cuối **32 test đạt**; Ruff/format 239 file đạt.
+Một lượt Qt player bị kẹt khi đóng editor đã được ghi rõ; chạy riêng và lượt toàn bộ tuần tự sau đó đạt,
+chưa coi là đã sửa tận gốc hiện tượng native không ổn định này.
+Hướng dẫn: `61-lumreels-motion.md`, `62-long-video-shorts.md`. Chưa build/push đợt nâng cấp này.
+
+## Nguồn local — Từ ý tưởng đến video có bộ nội dung đăng (2026-12-15, chưa build)
+
+Đã có màn Tạo video từ ý tưởng / sản phẩm ở trang bắt đầu; Khám phá chuyển nguồn/tiêu đề
+qua Thêm → Tạo nội dung từ ý tưởng này. AI dùng Ollama local hoặc nhập cảnh thủ công.
+Sửa lời/ảnh/thứ tự cảnh, hồ sơ kênh (giọng/ngôn ngữ/logo/màu), chọn nhạc/giọng hiện có.
+Duyệt kịch bản rồi dựng preview, duyệt thành phẩm mới vào Lịch sử; giữ bộ caption/hashtag,
+TXT/SRT/ảnh bìa và nguồn, mở tiếp trong editor/phần đăng. Không tự đăng hay gọi cloud.
+Lưu dự án/gần đây/snapshot, cache WAV/cảnh/hình/phụ đề, giữ revision đã duyệt khi sửa.
+Đã tạo MP4 thật hai cảnh bằng Qwen 3.5 4B + VieNeu Adam bựa; UI Windows VI/EN và 800×600 đã xem.
+1111 kiểm tra toàn ứng dụng + admin đạt; nhóm chốt 93 ca đạt, Ruff/format 232 file đạt.
+Chi tiết `60-creative-video.md`, `13-validation.md`. Bản này là ảnh/thẻ tĩnh;
+LumReels chuyển động và video dài → Shorts đã được bổ sung ở đợt local bên trên. Chưa build product.
+
+## Nguồn local — Khám phá ít thao tác (2026-12-15, chưa build)
+
+Đã triển khai bước đầu của kế hoạch nâng cấp: một nút Tìm, bộ lọc/nâng cao thu gọn,
+tab Kết quả / Đã lưu / Lịch sử, ba nút chính Mở / Xử lý / Lưu ý tưởng và menu Thêm.
+Nhớ bộ lọc trên máy; quyền gửi từ khóa chỉ nhớ khi khách chủ động chọn, thu hồi được,
+thêm nền tảng cần cho phép lại. Không tự tìm khi mở cửa sổ hoặc xem lịch sử.
+Giữ dữ liệu khi chuyển tab/đổi Việt–Anh; nút đăng nhập xuất hiện khi nguồn yêu cầu,
+vẫn có kiểm tra chủ động trong Bộ lọc. Dùng lại search/worker, giữ kết quả khi một nguồn lỗi.
+1071 kiểm tra toàn `code/tests` đạt, 23 ca admin đạt riêng; các ca chốt discovery/session/menu đạt.
+Ruff/format 226 file đạt; UI Windows Việt/Anh và 800×600 đã xem với fixture, không gọi mạng.
+Chi tiết `59-discovery-simple.md` và `13-validation.md`.
+Chưa build product; luồng sáng tạo được triển khai tiếp ở F89, LumReels và các đợt sau còn ở backlog.
+
 ## Bản sản phẩm 0.5.12 — 2026-12-14
 
 Đã build và kiểm tra **Video.O.T 0.5.12**, build `release-0.5.12-20261214-210145`.

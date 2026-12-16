@@ -1,0 +1,7 @@
+<rect width="720" height="1280" fill="url(#sky)"/><circle cx="595" cy="205" r="65" fill="#ffe89a"/>
+<g opacity=".8"><use href="#cloud" x="170" y="260"/><use href="#cloud" x="580" y="360"/></g>
+<path d="M0 610Q160 510 350 620Q530 530 720 600V1280H0" fill="#c5df93"/>
+<path d="M0 730Q200 665 390 730Q570 675 720 720V1280H0" fill="url(#lawn)"/>
+<g><path d="M35 750L60 405L90 750" fill="#8d6448"/><ellipse cx="68" cy="390" rx="125" ry="170" fill="#508e68"/><ellipse cx="35" cy="335" rx="92" ry="118" fill="#69a37a"/>
+<path d="M685 760L665 500L640 760" fill="#8d6448"/><ellipse cx="665" cy="465" rx="110" ry="155" fill="#65a276"/></g>
+<g fill="#ffe8a3"><circle cx="47" cy="1000" r="7"/><circle cx="670" cy="1080" r="8"/><circle cx="590" cy="990" r="6"/></g>

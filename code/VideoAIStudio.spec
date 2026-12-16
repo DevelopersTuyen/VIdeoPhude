@@ -16,6 +16,14 @@ datas += [(str(project / "src/video_ai_studio/assets/vieneu-runtime.json"), "vid
 datas += [(str(project / "src/video_ai_studio/assets/vieneu-worker.py"), "video_ai_studio/assets")]
 datas += [(str(project / "src/video_ai_studio/assets/logo.png"), "video_ai_studio/assets")]
 datas += [(str(project / "src/video_ai_studio/assets/bg.png"), "video_ai_studio/assets")]
+for asset in ("animal-stage-2d.html", "animal-cast-2d.png", "template-demo.png", "template-demo.json", "image-model-license.txt"):
+    datas += [(str(project / "src/video_ai_studio/assets" / asset), "video_ai_studio/assets")]
+for asset in (project / "src/video_ai_studio/assets").glob("cartoon*"):
+    if asset.suffix in {".png", ".gif"}:
+        datas += [(str(asset), "video_ai_studio/assets")]
+datas += [(str(project / "src/video_ai_studio/assets/blender-scene-worker.py"), "video_ai_studio/assets")]
+datas += [(str(project / "src/video_ai_studio/assets/blender-worker-license.txt"), "video_ai_studio/assets")]
+datas += [(str(project / "src/video_ai_studio/assets/actor-stage-garden.svg"), "video_ai_studio/assets")]
 support_qr = project / "src/video_ai_studio/assets/support-qr.png"
 if not support_qr.is_file():
     raise SystemExit("Missing original support QR: save qr.png in the project root before building.")

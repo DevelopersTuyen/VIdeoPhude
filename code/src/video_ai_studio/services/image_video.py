@@ -2,6 +2,7 @@
 
 import json
 import math
+import shutil
 import wave
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -20,6 +21,7 @@ from video_ai_studio.domain.workflow import (
 )
 from video_ai_studio.media.image_video import (
     FPS,
+    TIMELINE_VERSION,
     canvas_size,
     compose_frame,
     join_stills,
@@ -27,8 +29,8 @@ from video_ai_studio.media.image_video import (
     render_still,
 )
 from video_ai_studio.media.probe import media_duration
-from video_ai_studio.media.subtitles import render_srt
-from video_ai_studio.providers.contracts import ImageReader
+from video_ai_studio.media.subtitles import _run_export, ffmpeg_executable, render_srt
+from video_ai_studio.providers.contracts import ImageReader, SceneRenderer
 from video_ai_studio.providers.image_reader import OllamaImageReader
 from video_ai_studio.providers.speech import SAMPLE_RATE, read_pcm
 from video_ai_studio.providers.translation import OllamaTranslator
@@ -123,7 +125,17 @@ class ImageVideoService:
         check_cancel(cancel)
         return replace(project, scenes=tuple(scenes))
 
-    def export(self, project: ImageVideoProject, directory: Path, report, cancel):
+    def export(
+        self,
+        project: ImageVideoProject,
+        directory: Path,
+        report,
+        cancel,
+        *,
+        commit=True,
+        scene_cache: Path | None = None,
+        renderer: SceneRenderer | None = None,
+    ):
         started = perf_counter()
         self.authorize()
         project.validate(export=True)
@@ -153,7 +165,15 @@ class ImageVideoService:
             raise WorkflowError(
                 "image_video.image_failed", name=Path(error.filename or "").name
             ) from error
-        key = digest({"version": 1, "project": render_project_data(project), "images": hashes})
+        key = digest(
+            {
+                "version": 1,
+                "project": render_project_data(project),
+                "timeline": TIMELINE_VERSION,
+                "images": hashes,
+                **({"renderer": renderer.cache_key} if renderer else {}),
+            }
+        )
         workspace = directory / ".image-work" / key[:16]
         workspace.mkdir(parents=True, exist_ok=True)
         images, replacements = {}, {}
@@ -239,6 +259,54 @@ class ImageVideoService:
                 finally:
                     temporary.unlink(missing_ok=True)
             duration = len(samples) / SAMPLE_RATE
+            if scene.duration is not None:
+                target = scene.duration
+                if duration > target * 2:
+                    raise WorkflowError(
+                        "art.dialogue_long", seconds=target, actual=round(duration, 1)
+                    )
+                fitted = speech_cache / (
+                    digest({"source": file_digest(speech), "duration": target, "version": 1})[:24]
+                    + ".wav"
+                )
+                try:
+                    fit_ready = abs(len(read_pcm(fitted)) / SAMPLE_RATE - target) < 0.002
+                except (OSError, ValueError, EOFError, wave.Error):
+                    fit_ready = False
+                if not fit_ready:
+                    temporary = fitted.with_name("." + uuid4().hex + ".wav")
+                    try:
+                        filters = (
+                            f"atempo={duration / target:.8f}," if duration > target else ""
+                        ) + f"apad,atrim=duration={target:.6f}"
+                        _run_export(
+                            [
+                                ffmpeg_executable(),
+                                "-nostdin",
+                                "-hide_banner",
+                                "-loglevel",
+                                "error",
+                                "-y",
+                                "-i",
+                                str(speech.resolve()),
+                                "-af",
+                                filters,
+                                "-ar",
+                                str(SAMPLE_RATE),
+                                "-ac",
+                                "1",
+                                "-c:a",
+                                "pcm_s16le",
+                                str(temporary.resolve()),
+                            ],
+                            temporary,
+                            cancel,
+                        )
+                        check_cancel(cancel)
+                        temporary.replace(fitted)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+                speech, duration = fitted, target
             if duration > 1200:
                 raise WorkflowError("image_video.speech_long")
             durations.append(duration)
@@ -262,6 +330,40 @@ class ImageVideoService:
                 frames = max(1, math.ceil(duration * FPS))
                 name = f"scene-{index:03d}.mp4"
                 output = workspace / name
+                cached_scene = None
+                if scene_cache is not None:
+                    scene_cache.mkdir(parents=True, exist_ok=True)
+                    scene_key = digest(
+                        {
+                            "version": 1,
+                            "image": hashes[scene.image],
+                            "background": hashes.get(project.background, ""),
+                            "base": hashes.get(project.base, ""),
+                            "base_rect": asdict(project.base_rect),
+                            "fit": project.base_fit,
+                            "scene_rect": asdict(scene.rect or project.scene_rect),
+                            "aspect": project.aspect,
+                            "size": project.size,
+                            "speech": file_digest(speech),
+                            "frames": frames,
+                            **({"scene_index": index} if renderer else {}),
+                            **({"renderer": renderer.cache_key} if renderer else {}),
+                        }
+                    )
+                    cached_scene = scene_cache / (scene_key[:24] + ".mp4")
+                    try:
+                        data = json.loads(
+                            cached_scene.with_suffix(".json").read_text(encoding="utf8")
+                        )
+                        if (
+                            not valid(output)
+                            and file_digest(cached_scene) == data["sha"]
+                            and abs(media_duration(cached_scene) - frames / FPS) < 0.1
+                        ):
+                            shutil.copyfile(cached_scene, output)
+                            mark(output)
+                    except (OSError, ValueError, KeyError, TypeError, WorkflowError):
+                        pass
                 if not valid(output):
                     if scene.image not in images:
                         images[scene.image] = load_image(
@@ -269,7 +371,7 @@ class ImageVideoService:
                         )
                     still = workspace / "frame.png"
                     compose_frame(project, images, scene.image, scene_rect=scene.rect).save(still)
-                    render_still(
+                    (renderer.render if renderer else render_still)(
                         still,
                         speech,
                         frames,
@@ -278,8 +380,21 @@ class ImageVideoService:
                         lambda value: status(
                             55 + int(35 * (index + value / 100) / len(project.scenes))
                         ),
+                        **({"scene_index": index} if renderer else {}),
                     )
                     mark(output)
+                    if cached_scene is not None:
+                        temporary = cached_scene.with_name("." + uuid4().hex + ".mp4")
+                        try:
+                            shutil.copyfile(output, temporary)
+                            check_cancel(cancel)
+                            temporary.replace(cached_scene)
+                            write_json(
+                                cached_scene.with_suffix(".json"),
+                                {"sha": file_digest(cached_scene)},
+                            )
+                        finally:
+                            temporary.unlink(missing_ok=True)
                     if scene.image not in {project.background, project.base}:
                         images.pop(scene.image).close()
                 start, end = offset / FPS, (offset + frames) / FPS
@@ -362,6 +477,7 @@ class ImageVideoService:
             stage="complete",
             timings={"subtitles": round(perf_counter() - started, 3)},
         )
-        write_manifest(result, "completed")
+        if commit:
+            write_manifest(result, "completed")
         report(Progress("content", "done", 100, "image_video.done"))
         return result

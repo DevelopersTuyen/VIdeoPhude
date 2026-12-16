@@ -29,6 +29,7 @@ class ImageScene:
     original: str = ""
     text: str = ""
     rect: ImageRect | None = None
+    duration: float | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,12 @@ class ImageVideoProject:
             if not isinstance(path, str) or "\x00" in path or len(path) > 4096:
                 raise WorkflowError("image_video.invalid")
         for scene in self.scenes:
+            if scene.duration is not None and (
+                type(scene.duration) not in {int, float}
+                or not math.isfinite(scene.duration)
+                or not 1 <= scene.duration <= 60
+            ):
+                raise WorkflowError("image_video.invalid")
             if scene.rect is not None:
                 if not isinstance(scene.rect, ImageRect):
                     raise WorkflowError("image_video.rect_invalid")
@@ -145,6 +152,8 @@ def render_project_data(project):
         if data[key] == default:
             data.pop(key)
     for scene in data["scenes"]:
+        if scene.get("duration") is None:
+            scene.pop("duration", None)
         if scene["rect"] is None:
             scene.pop("rect")
     return data

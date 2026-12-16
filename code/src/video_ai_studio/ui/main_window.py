@@ -6,7 +6,15 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTimer, QUrl, Slot
-from PySide6.QtGui import QBrush, QColor, QDesktopServices, QIcon, QPixmap, QTextCursor
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QCursor,
+    QDesktopServices,
+    QIcon,
+    QPixmap,
+    QTextCursor,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -46,6 +54,7 @@ from video_ai_studio.branding import (
     application_icon,
     application_version,
 )
+from video_ai_studio.domain.flow import Capability, Flow, Material, classify, typed
 from video_ai_studio.domain.timeline import validate_parts
 from video_ai_studio.domain.workflow import (
     STEPS,
@@ -69,7 +78,7 @@ from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.services.job_queue import record_message
 from video_ai_studio.services.pipeline import Pipeline
 from video_ai_studio.services.progress import StepTracker
-from video_ai_studio.services.publishing import normalize_hashtags, post_video
+from video_ai_studio.services.publishing import normalize_hashtags, post_item, post_video
 from video_ai_studio.storage.config import Settings, load_settings, save_settings
 from video_ai_studio.storage.jobs import list_jobs, load_job, write_json
 from video_ai_studio.ui.audio_dialog import AudioOptionsDialog
@@ -77,7 +86,9 @@ from video_ai_studio.ui.background import CoverBackground
 from video_ai_studio.ui.batch_dialog import BatchDialog
 from video_ai_studio.ui.clip_dialog import ClipDialog
 from video_ai_studio.ui.connectivity import connectivity_monitor
+from video_ai_studio.ui.creation_dialog import CreationDialog
 from video_ai_studio.ui.dialogs import HistoryDialog, SettingsDialog
+from video_ai_studio.ui.flow_menu import FlowButton, build_flow_menu
 from video_ai_studio.ui.i18n import DEFAULT_LANGUAGE, LANGUAGES, translate
 from video_ai_studio.ui.image_video_dialog import ImageVideoDialog
 from video_ai_studio.ui.job_manager import RESUMABLE, JobEntry, JobManager
@@ -87,7 +98,9 @@ from video_ai_studio.ui.preview import VideoPreview
 from video_ai_studio.ui.progress_text import step_details
 from video_ai_studio.ui.publish_dialog import PublishDialog
 from video_ai_studio.ui.research_dialog import ResearchDialog
+from video_ai_studio.ui.shorts_dialog import ShortsDialog
 from video_ai_studio.ui.social_controller import SocialController
+from video_ai_studio.ui.social_dialog import SocialDialog
 from video_ai_studio.ui.speakers_dialog import SpeakersDialog
 from video_ai_studio.ui.subtitle_appearance import SubtitleAppearanceDialog
 from video_ai_studio.ui.support_dialog import SupportDialog
@@ -161,6 +174,8 @@ class MainWindow(QMainWindow):
         self._overlay_dialog = None
         self._video_editor_dialog = None
         self._image_video_dialog = None
+        self._creation_dialog = None
+        self._shorts_dialog = None
         self._timeline_parts = None
         self._populating = False
         self._probe_token = 0
@@ -181,6 +196,8 @@ class MainWindow(QMainWindow):
         self._states = {step: "waiting" for step in STEPS}
         self._states["source"] = "running"
         self._current_stage = "source"
+        self._flow = self._build_flow()
+        self.setAcceptDrops(True)
         self.resize(1240, 820)
         self.setMinimumSize(960, 700)
         self._build_ui()
@@ -318,6 +335,139 @@ class MainWindow(QMainWindow):
     def text(self, key: str, **params: object) -> str:
         return translate(self.language, key).format(**params)
 
+    def _build_flow(self) -> Flow:
+        """Every function says what it accepts; menus everywhere are derived from this list."""
+        flow = Flow()
+
+        def function(name, kinds, run, minimum=1, maximum=1, available=lambda: True):
+            flow.register(
+                Capability(name, "flow." + name, frozenset(kinds), minimum, maximum),
+                run,
+                available,
+            )
+
+        function("process", {"link", "video"}, self._process_material)
+        function(
+            "shorts",
+            {"link", "video"},
+            lambda items: self._open_shorts(source=items[0].value),
+        )
+        function(
+            "creation",
+            {"idea", "image"},
+            lambda items: self._open_creation(
+                idea="\n".join(m.value for m in items if m.kind == "idea"),
+                images=[m.value for m in items if m.kind == "image"],
+            ),
+            maximum=20,
+        )
+        function(
+            "image_video",
+            {"image"},
+            lambda items: self._open_image_video(images=[m.value for m in items]),
+            maximum=100,
+        )
+        function(
+            "batch",
+            {"link", "video"},
+            lambda items: self._open_batch(sources=[m.value for m in items]),
+            minimum=2,
+            maximum=200,
+        )
+        function(
+            "publish",
+            {"video"},
+            self._open_social,
+            maximum=50,
+            available=lambda: self._social is not None,
+        )
+        return flow
+
+    def _run_flow(self, name: str, materials) -> None:
+        if self._closing:
+            return
+        try:
+            self._flow.run(name, materials)
+        except (WorkflowError, OSError) as error:
+            self._error = (
+                error
+                if isinstance(error, WorkflowError)
+                else WorkflowError("error.unexpected", detail=str(error))
+            )
+            self._show_error()
+
+    def _offer(self, materials) -> None:
+        """Start the only function that fits, or let the user pick among those that do."""
+        options = self._flow.options(materials)
+        if not options:
+            self._error = WorkflowError("flow.unavailable" if materials else "flow.unknown")
+            self._show_error()
+        elif len(options) == 1:
+            self._run_flow(options[0].id, materials)
+        else:
+            build_flow_menu(
+                self, self.text, self._flow, [("", materials, ())], self._run_flow
+            ).popup(QCursor.pos())
+
+    def _receive(self, values) -> None:
+        self._error = None
+        self._show_error()
+        try:
+            self._offer(classify(values))
+        except WorkflowError as error:
+            self._error = error
+            self._show_error()
+
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls() or event.mimeData().hasText():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        data = event.mimeData()
+        values = (
+            [url.toLocalFile() if url.isLocalFile() else url.toString() for url in data.urls()]
+            if data.hasUrls()
+            else [data.text()]
+        )
+        event.acceptProposedAction()
+        # Return control to the program the files came from before opening anything.
+        QTimer.singleShot(0, lambda: self._receive(values))
+
+    def _input_groups(self):
+        return [("", typed(self.source_input.text()), ("process",))]
+
+    def _input_entered(self) -> None:
+        text = self.source_input.text()
+        if not self._valid_source(text) and (materials := typed(text)):
+            self._offer(materials)
+
+    def _result_groups(self):
+        video = post_video(self._result)
+        if video is None:
+            return []
+        return [("", [Material("video", str(video), self._result.info.title or "")], ())]
+
+    def _process_material(self, materials) -> None:
+        self._new_video()
+        self.source_input.setText(materials[0].value)
+        if self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _open_social(self, materials) -> None:
+        self._licensing.require_access()
+        dialog = SocialDialog(
+            self._social,
+            self.text,
+            self,
+            items=[post_item(Path(m.value), m.title) for m in materials],
+        )
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
     def _build_ui(self) -> None:
         self._background = CoverBackground(BACKGROUND_PATH)
         container = QWidget()
@@ -407,10 +557,23 @@ class MainWindow(QMainWindow):
         source_row.addWidget(self.source_input, 1)
         source_row.addWidget(self.browse_button)
         source_row.addWidget(self.retry_button)
+        # Files dropped on the text box would become raw text: the window handles them.
+        self.source_input.setAcceptDrops(False)
+        self.source_input.returnPressed.connect(self._input_entered)
+        self.input_flow_button = FlowButton(
+            self.text, self._flow, self._input_groups, self._run_flow
+        )
+        self._style_button(self.input_flow_button, "secondary")
+        self._bind(self.input_flow_button.setText, "flow.from_input")
+        source_row.addWidget(self.input_flow_button)
         right.addLayout(source_row)
         # Other ways to create a video live on the start page only (see input_page).
         self.image_video_button = self._button("image_video.title", "secondary")
         self.image_video_button.clicked.connect(self._open_image_video)
+        self.creation_button = self._button("creation.title", "secondary")
+        self.creation_button.clicked.connect(self._open_creation)
+        self.shorts_button = self._button("shorts.title", "secondary")
+        self.shorts_button.clicked.connect(self._open_shorts)
         self.batch_button = self._button("batch.title", "secondary")
         self.batch_button.clicked.connect(self._open_batch)
         self.info_label = QLabel()
@@ -433,15 +596,23 @@ class MainWindow(QMainWindow):
         other_layout = QVBoxLayout(other)
         other_layout.setContentsMargins(18, 14, 18, 16)
         other_layout.addWidget(self._label("layout.other_ways", "groupCaption"))
-        for button, hint in (
-            (self.image_video_button, "layout.image_video_hint"),
-            (self.batch_button, "layout.batch_hint"),
+        ways = QGridLayout()
+        ways.setHorizontalSpacing(14)
+        ways.setVerticalSpacing(10)
+        ways.setColumnStretch(1, 1)
+        for row, (button, hint) in enumerate(
+            (
+                (self.creation_button, "creation.entry_hint"),
+                (self.shorts_button, "shorts.entry_hint"),
+                (self.image_video_button, "layout.image_video_hint"),
+                (self.batch_button, "layout.batch_hint"),
+            )
         ):
-            row = QHBoxLayout()
-            button.setMinimumWidth(220)
-            row.addWidget(button)
-            row.addWidget(self._label(hint, "sectionHint"), 1)
-            other_layout.addLayout(row)
+            # One shared column: every button is as wide as the longest label.
+            ways.addWidget(button, row, 0)
+            ways.addWidget(self._label(hint, "sectionHint"), row, 1)
+        other_layout.addLayout(ways)
+        other_layout.addWidget(self._label("flow.drop_hint", "sectionHint"))
         input_layout.addWidget(other)
         input_layout.addStretch()
         self.pages.addWidget(self.input_page)
@@ -693,10 +864,13 @@ class MainWindow(QMainWindow):
         self.album_images_button = self._button("cover.open_images", "secondary", True)
         self.video_edit_button = self._button("edit_video.title", "secondary", True)
         self.video_edit_button.clicked.connect(self._open_video_editor)
+        self.shorts_result_button = self._button("shorts.title", "secondary", True)
+        self.shorts_result_button.clicked.connect(self._result_to_shorts)
         for button in (
             self.clip_result_button,
             self.cover_result_button,
             self.video_edit_button,
+            self.shorts_result_button,
             self.album_images_button,
         ):
             picture_row.addWidget(button)
@@ -721,6 +895,12 @@ class MainWindow(QMainWindow):
         buttons.addWidget(self.open_folder_button)
         buttons.addSpacing(6)
         buttons.addWidget(self.publish_button)
+        self.result_flow_button = FlowButton(
+            self.text, self._flow, self._result_groups, self._run_flow
+        )
+        self._style_button(self.result_flow_button, "secondary", True)
+        self._bind(self.result_flow_button.setText, "flow.continue")
+        buttons.addWidget(self.result_flow_button)
         buttons.addStretch()
         # "New video" duplicated the always-visible header "New task" (Ctrl+N); keep the
         # object for existing logic but do not show a second button for the same action.
@@ -936,6 +1116,8 @@ class MainWindow(QMainWindow):
             and self._probe_worker is None
             and (internet or not valid_video_url(self.source_input.text()))
         )
+        self.input_flow_button.setEnabled(free and licensed and self.input_flow_button.usable())
+        self.result_flow_button.setEnabled(free and licensed and self._result is not None)
         ready = self._info is not None and self._info.url == self.source_input.text().strip()
         self.start_button.setEnabled(
             free
@@ -1008,6 +1190,8 @@ class MainWindow(QMainWindow):
         self.export_style_selector.setEnabled(free)
         self.batch_button.setEnabled(licensed and not self._closing)
         self.image_video_button.setEnabled(licensed and not self._closing)
+        self.creation_button.setEnabled(licensed and not self._closing)
+        self.shorts_button.setEnabled(licensed and not self._closing)
         self.clip_options_button.setEnabled(free and licensed)
         self.clip_result_button.setEnabled(
             free and licensed and self._result is not None and self._timeline_parts is None
@@ -1073,8 +1257,9 @@ class MainWindow(QMainWindow):
             self._set_message("status.detect_pending")
             self._probe_timer.start()
         else:
-            self._set_message("status.idle")
-            if value.strip():
+            materials = typed(value)
+            self._set_message("flow.choose" if materials else "status.idle")
+            if value.strip() and not materials:
                 self._error = WorkflowError("error.url")
         self._show_error()
         self._refresh_controls()
@@ -1561,6 +1746,8 @@ class MainWindow(QMainWindow):
     def _network_changed(self, *_):
         if self._closing:
             return
+        if self._creation_dialog is not None:
+            self._creation_dialog.refresh()
         if not network_policy().connected:
             self._licensing.mark_offline()
         elif (
@@ -1654,13 +1841,105 @@ class MainWindow(QMainWindow):
             self._refresh_audio_summary()
             self._editor_changed()
 
-    def _open_image_video(self):
+    def _result_to_shorts(self):
+        video = post_video(self._result)
+        self._open_shorts(source=str(video) if video else None)
+
+    def _open_shorts(self, *, source=None):
+        if self._closing:
+            return
+        try:
+            self._licensing.require_access()
+            if self._shorts_dialog is not None:
+                self._shorts_dialog.showNormal()
+                self._shorts_dialog.raise_()
+                self._shorts_dialog.activateWindow()
+                if source is not None:
+                    self._shorts_dialog.use_source(source)
+                return
+            dialog = ShortsDialog(
+                self._pipeline.root,
+                self.text,
+                self,
+                gate=self._jobs.gate,
+                authorize=self._licensing.require_access,
+                transcriber=self._pipeline.transcriber,
+                downloader=self._pipeline.downloader,
+                flow=self._flow,
+                run_flow=self._run_flow,
+            )
+            self._shorts_dialog = dialog
+
+            def selected(path):
+                if not self._closing:
+                    self._persist_draft()
+                    self._open_job(path)
+
+            def finished(_):
+                if self._shorts_dialog is dialog:
+                    self._shorts_dialog = None
+                dialog.deleteLater()
+
+            dialog.selected_result.connect(selected)
+            dialog.finished.connect(finished)
+            dialog.show()
+            if source is not None:
+                dialog.use_source(source)
+        except WorkflowError as error:
+            self._error = error
+            self._show_error()
+
+    def _open_creation(self, *, source=None, idea="", images=()):
+        if self._closing:
+            return
+        try:
+            self._licensing.require_access()
+            if self._creation_dialog is not None:
+                if source is not None or idea or images:
+                    self._creation_dialog.start_from_source(source, idea=idea, images=images)
+                self._creation_dialog.showNormal()
+                self._creation_dialog.raise_()
+                self._creation_dialog.activateWindow()
+                return
+            dialog = CreationDialog(
+                self._pipeline.root,
+                self._pipeline.speech,
+                self.text,
+                self,
+                source=source,
+                idea=idea,
+                images=images,
+                gate=self._jobs.gate,
+                authorize=self._licensing.require_access,
+            )
+            self._creation_dialog = dialog
+
+            def selected(path):
+                if not self._closing:
+                    self._persist_draft()
+                    self._open_job(path)
+
+            def finished(_):
+                if self._creation_dialog is dialog:
+                    self._creation_dialog = None
+                dialog.deleteLater()
+
+            dialog.selected_result.connect(selected)
+            dialog.finished.connect(finished)
+            dialog.show()
+        except WorkflowError as error:
+            self._error = error
+            self._show_error()
+
+    def _open_image_video(self, *, images=()):
         if self._closing:
             return
         if self._image_video_dialog is not None:
             self._image_video_dialog.showNormal()
             self._image_video_dialog.raise_()
             self._image_video_dialog.activateWindow()
+            if images:
+                self._image_video_dialog.start_from_images(images)
             return
         try:
             self._licensing.require_access()
@@ -1681,6 +1960,8 @@ class MainWindow(QMainWindow):
             ],
         )
         self._image_video_dialog = dialog
+        if images:
+            dialog.start_from_images(images)
 
         def selected(path):
             if not self._closing:
@@ -1696,14 +1977,16 @@ class MainWindow(QMainWindow):
         dialog.finished.connect(finished)
         dialog.show()
 
-    def _open_batch(self):
+    def _open_batch(self, *, sources=()):
         try:
             self._licensing.require_access()
         except WorkflowError as error:
             self._error = error
             self._show_error()
             return
-        dialog = BatchDialog(self._current_options(), self._pipeline, self.text, self)
+        dialog = BatchDialog(
+            self._current_options(), self._pipeline, self.text, self, sources=sources
+        )
         self._batch_dialog = dialog
         dialog.submitted.connect(self._enqueue_batch)
         try:
@@ -2001,12 +2284,19 @@ class MainWindow(QMainWindow):
         )
         self._research_dialog = dialog
         selected = []
+        ideas = []
 
         def use_video(url):
             selected.append(url)
             dialog.accept()
 
         dialog.selected_video.connect(use_video)
+
+        def use_idea(source):
+            ideas.append(source)
+            dialog.accept()
+
+        dialog.selected_idea.connect(use_idea)
 
         def use_hashtags(tags):
             if self._publish_dialog:
@@ -2027,6 +2317,10 @@ class MainWindow(QMainWindow):
                 self._publish_dialog.reject()
             self._new_video()
             self.source_input.setText(selected[0])
+        elif ideas and not self._closing:
+            if self._publish_dialog:
+                self._publish_dialog.reject()
+            self._open_creation(source=ideas[0])
 
     @Slot(int)
     def _change_language(self, index: int) -> None:
@@ -2050,6 +2344,8 @@ class MainWindow(QMainWindow):
             self._batch_dialog,
             self._video_editor_dialog,
             self._image_video_dialog,
+            self._creation_dialog,
+            self._shorts_dialog,
         ):
             if dialog is not None:
                 dialog.retranslate()
@@ -2595,7 +2891,9 @@ class MainWindow(QMainWindow):
     @Slot()
     def _open_tasks(self) -> None:
         if self._tasks_dialog is None:
-            self._tasks_dialog = TasksDialog(self._jobs, self.text, self)
+            self._tasks_dialog = TasksDialog(
+                self._jobs, self.text, self, flow=self._flow, run_flow=self._run_flow
+            )
             self._tasks_dialog.view_requested.connect(self._view_from_tasks)
         self._tasks_dialog.refresh()
         self._tasks_dialog.show()
@@ -2708,6 +3006,8 @@ class MainWindow(QMainWindow):
             getattr(self._publish_dialog, "_social_dialog", None),
             self._telegram_dialog,
             self._image_video_dialog,
+            self._creation_dialog,
+            self._shorts_dialog,
         ):
             if dialog is not None:
                 content_busy = content_busy or dialog.busy

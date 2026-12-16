@@ -1,5 +1,74 @@
 # Backlog triển khai
 
+- [x] F89H (local 2026-12-16): tinh gọn Tạo video thành ba bước; một nút chính theo trạng thái,
+  menu dự án, phần kỹ thuật/thủ công thu gọn, ảnh và hoạt hình tạo liền đến preview,
+  cập nhật/duyệt rõ ràng và tiếp tục cảnh đã lưu. Sửa mở lại làm đổi âm thanh hồ sơ ngoài ý muốn.
+  Native VI/EN/800×600 và preview 3D thật đã xem; hướng dẫn `70-creation-simple-ui.md`,
+  kiểm chứng chốt `13-validation.md`. Không build product trong đợt này.
+  Chốt mã kết hợp trước Git: 1241 test đạt; Ruff/format 265 file đạt.
+
+- [x] F91A (local 2026-12-16, chưa build): nối chức năng theo loại nội dung, kéo thả, “Làm tiếp”, Shorts tự động,
+  đăng nhiều video cách giờ, sửa 6 lỗi của bốn cách tạo. 18 test mới, hồi quy 1217 test; AI thật local đạt trên video thử.
+  Hướng dẫn `69-linked-functions.md`.
+- [ ] F91B: AI đạo diễn cho màn Ý tưởng (mẫu/giọng/nhạc/độ dài), ảnh + nhạc không lời, hàng loạt chọn cách xử lý
+  theo từng video, kế hoạch AI để duyệt trước khi chạy, nhớ thói quen theo kênh, tự kiểm tra thành phẩm.
+
+- [x] F89G (local 2026-12-16, chưa build): hồ sơ bộ phim/nhân vật dùng chung, preset Vịt Báo–Heo Lươn–Chó Khịa,
+  tạo tập đánh số/lưu nháp và snapshot riêng, áp dụng rõ ràng vào tập cũ, AI nhận hồ sơ và số tập.
+  Kịch bản có mốc nhận tên riêng, bỏ nhãn trước lời, ánh xạ đúng động tác; UI/nhãn 2D theo tên, VI/EN,
+  tương thích dự án/hash duyệt cũ. 16 test mới và 1216 test hồi quy đạt; Ruff/format 260 file đạt.
+  Native VI/EN/800×600, plan 60 giây offline và nhãn 2D binary thật đạt; kiểm chứng chốt ở `13-validation.md`.
+  Hướng dẫn `68-series-and-character-profiles.md`; voice theo vai/diễn xuất/lip-sync và sinh nhân vật tự do còn mở.
+
+- [x] F89F (local 2026-12-16, chưa build): thư viện chung 30 mẫu có 3 mẫu nhân vật 2D và 3 mẫu 3D,
+  xem GIF dựng thật, chọn mẫu đổi đúng backend. Thêm bối cảnh 2D và Blender 4.5.3 cài riêng/SHA/smoke,
+  renderer 3D dữ liệu JSON, động tác/đạo cụ/cảnh cache, worker/cancel/VI–EN. Video 3D offline có giọng/phụ đề
+  đúng 10 giây/300 frame; sửa AAC priming ở ghép cảnh, giữ revision/cảnh đã dựng. Hướng dẫn `67-animated-template-library.md`;
+  kiểm chứng chốt `13-validation.md`. Chưa tạo nhân vật/diễn xuất tùy ý hoặc khớp khẩu hình.
+  Hồi quy 1194 test và nhóm chốt 85 test đạt; Ruff/format 256 file đạt.
+
+- [x] F89E (local 2026-12-16, chưa build): mở rộng 5→24 mẫu/7 nhóm; tìm không dấu, lọc/đếm,
+  mô tả và thumbnail dựng thật qua worker/cache. Bố cục mới hỗ trợ 3 tỉ lệ và 5 kiểu chuyển động;
+  chừa vùng phụ đề, giữ revision/ID cũ và đổi VI/EN tại chỗ. Hồi quy 1172 test, nhóm chốt 73 test đạt;
+  kiểm chứng ở `13-validation.md`;
+  hướng dẫn `65-template-library.md`.
+
+- [-] F89C (local 2026-12-15, chưa build): đã có model tạo ảnh local riêng, cài CPU/Vulkan,
+  gallery bố cục (đã mở rộng 24 mẫu theo F89E), tự kịch bản→mô tả→ảnh, tạo lại một cảnh/cache/tiếp tục và thời lượng cảnh.
+  Đã chạy model/giọng/video thật không ảnh đầu vào. Bài 6 cảnh xúc xích đúng 30 giây về kỹ thuật,
+  **chưa đạt giữ nhân vật và chưa phải hoạt hình**. Không coi đây là hoàn thành yêu cầu 2D/3D.
+  Xem `63-local-images-and-templates.md`.
+- [-] F89D — ưu tiên theo chỉnh lại của người dùng: nhân vật thực sự cử động trong cảnh 2D/3D,
+  giữ cast/ngoại hình, hành động theo kịch bản. Đã nối bộ hoạt hình 2D Vịt–Heo–Chó vào UI/pipeline:
+  kịch bản có mốc đọc trực tiếp; ý tưởng dùng AI local chọn enum và đối chiếu hành động rõ ràng,
+  sửa từng động tác/cảnh, preview tự dựng nhưng không tự duyệt, giữ checkpoint/VI–EN và luồng ảnh riêng.
+  Bộ dựng có cài/kiểm tra và xử lý khóa tệp Windows. Xem `64-actor-animation-2d.md`.
+  Mẫu 3D dựng sẵn được bổ sung theo F89F; tạo nhân vật/hành động tự do và phân vai giọng/khớp khẩu hình còn mở.
+
+- [x] F88 (local 2026-12-15, chưa build): tinh gọn Khám phá theo mục 2.4 kế hoạch nâng cấp;
+  một nút Tìm, bộ lọc thu gọn, Kết quả/Đã lưu/Lịch sử, Mở/Xử lý/Lưu và menu Thêm.
+  Lưu lựa chọn; nhớ quyền theo thao tác rõ ràng, thu hồi/thêm nền tảng không mở rộng ngầm.
+  Giữ dữ liệu/ngôn ngữ/offline/worker; UI Windows 1040×780 và 800×600 đã xem bằng fixture.
+  Chi tiết và giới hạn `59-discovery-simple.md`; kiểm chứng `13-validation.md`.
+- [x] F89 (local 2026-12-15, chưa build, lát cắt ảnh/thẻ tĩnh): Khám phá/ý tưởng/ảnh sản phẩm
+  → AI local hoặc nhập tay → sửa cảnh → duyệt kịch bản → dựng có giọng/phụ đề/nhạc → duyệt thành phẩm.
+  Hồ sơ kênh giữ giọng/ngôn ngữ/logo/màu; dự án gần đây/draft/snapshot, cache từng cảnh,
+  giữ revision cũ, bộ video/SRT/TXT/ảnh bìa/bài soạn và mở trong editor/phần đăng hiện có.
+  Qwen 3.5 4B + VieNeu Adam bựa thật tạo MP4 8,81 giây; native UI VI/EN và 800×600 đã xem.
+  Hồi quy/chốt tại `13-validation.md`; hướng dẫn và giới hạn `60-creative-video.md`.
+- [x] F89B (local 2026-12-15, chưa build): LumReels ghim commit, bộ tải/cài riêng có SHA,
+  Node/npm/FFmpeg/FFprobe riêng và cảnh thử trước khi ghi sẵn sàng. Ba chuyển động trên thẻ ảnh/chữ,
+  mẫu JS cố định, không chạy mã AI, giữ giọng/phụ đề/duyệt/cache và revision của F89.
+  Đã kiểm bộ cài/binary/MP4 thực với VieNeu; chưa nhập toàn bộ kho template hoặc benchmark máy khách.
+  Giấy phép/cô lập/giới hạn ở `61-lumreels-motion.md`.
+- [x] F90 (local 2026-12-15, chưa build): video local/đã hoàn thành → dùng lại cue hoặc Whisper
+  checkpoint → Ollama chọn ID cue có thật → duyệt mốc/chữ/caption/hashtag → xem thử → xuất nhiều Shorts.
+  Dự án gần đây, checkpoint từng clip, giữ revision, History/editor/post bundle hiện có;
+  thủ công không cần AI, khung hình thu gọn, VI/EN và đóng chờ worker. Xem `62-long-video-shorts.md`.
+  Đã kiểm media/Whisper/Qwen thật trên mẫu ngắn; còn benchmark video dài và máy khách.
+- [ ] F91: đợt 2 — tự dựng, B-roll, nhận diện kênh và nhiều đầu ra; tích hợp Telegram theo dự án.
+- [ ] F92: đợt 3 — chủ đề có bằng chứng, kho tài liệu/claim, provider sinh media, ngân sách và CapCut tùy chọn.
+
 - [x] F87 (2026-12-14): build product 0.5.12; 1082 test, diagnostics EXE/cổng Key, ZIP mới và portable đạt;
   VieNeu 25 giọng/metadata/helper được đóng gói, không kèm model tải riêng. Dữ liệu portable giữ nguyên.
   Bằng chứng và SHA tại `14-windows-release.md`, `13-validation.md`; mã nguồn phát hành trên nhánh main của repo dự án.

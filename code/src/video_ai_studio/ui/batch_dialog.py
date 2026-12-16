@@ -1,6 +1,8 @@
 """One shared configuration, cancellable source checks, then explicit queue submission."""
 
+from contextlib import suppress
 from dataclasses import replace
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -36,7 +38,7 @@ from video_ai_studio.ui.worker import Worker
 class BatchDialog(BrandedDialog):
     submitted = Signal(object, object)
 
-    def __init__(self, options, pipeline, text, parent=None):
+    def __init__(self, options, pipeline, text, parent=None, *, sources=()):
         super().__init__(parent)
         self.baseline, self.pipeline, self.text = options, pipeline, text
         self.audio, self.clip = options.audio, options.clip
@@ -44,6 +46,10 @@ class BatchDialog(BrandedDialog):
         self._child = None
         self._pending_close = False
         self._checked = None
+        self._run_after_check = False
+        # A list left unfinished comes back next time; one handed over never replaces it.
+        self._draft = Path(pipeline.root) / "cache" / "batch-sources.txt"
+        self._remember = not sources
         self.items = []
         self._bindings = []
         self.resize(790, min(740, self.screen().availableGeometry().height() - 60))
@@ -113,16 +119,22 @@ class BatchDialog(BrandedDialog):
         layout.addWidget(self.progress)
         row = QHBoxLayout()
         self.prepare = self._button("batch.prepare", self._prepare)
+        self.prepare.setProperty("variant", "secondary")
         self.submit = self._button("batch.enqueue", self._submit)
         self.stop = self._button("workflow.cancel", self.reject)
         for button in (self.prepare, self.submit, self.stop):
             row.addWidget(button)
         layout.addLayout(row)
+        if sources:
+            self.sources.setPlainText("\n".join(sources))
+        else:
+            with suppress(OSError, UnicodeDecodeError):
+                self.sources.setPlainText(self._draft.read_text(encoding="utf8"))
+        # Only the list decides what was checked; options can change at any time before running.
         self.sources.textChanged.connect(self._invalidate)
-        self.ollama.textChanged.connect(self._invalidate)
-        self.embed.toggled.connect(self._invalidate)
+        self.embed.toggled.connect(self._refresh)
         for combo in (self.mode, self.target, self.quality, self.model, self.style):
-            combo.currentIndexChanged.connect(self._invalidate)
+            combo.currentIndexChanged.connect(self._refresh)
         self.retranslate()
         self._refresh()
         monitor = connectivity_monitor()
@@ -196,8 +208,11 @@ class BatchDialog(BrandedDialog):
         self.submit.setEnabled(
             free
             and voice_allowed
-            and self._checked is not None
-            and any(item.info for item in self.items)
+            and bool(self.sources.toPlainText().strip())
+            and (self._checked is None or any(item.info for item in self.items))
+        )
+        self.submit.setText(
+            self.text("batch.enqueue" if self._checked is not None else "batch.check_run")
         )
         self.submit.setToolTip("" if voice_allowed else self.text("network.offline"))
 
@@ -226,7 +241,7 @@ class BatchDialog(BrandedDialog):
         self._child = dialog
         if dialog.exec() and dialog.saved is not None:
             self.audio = dialog.saved
-            self._invalidate()
+            self._refresh()
         self._child = None
 
         dialog.deleteLater()
@@ -236,7 +251,7 @@ class BatchDialog(BrandedDialog):
         self._child = dialog
         if dialog.exec() and dialog.saved is not None:
             self.clip = dialog.saved
-            self._invalidate()
+            self._refresh()
         self._child = None
         dialog.deleteLater()
 
@@ -246,11 +261,12 @@ class BatchDialog(BrandedDialog):
         try:
             self.options().validate()
         except WorkflowError as error:
+            self._run_after_check = False
             self.status.setText(self.text(error.key, **error.params))
             return
         text = self.sources.toPlainText()
         self._checked = None
-        self._checking = (text, self.options())
+        self._checking = text
         self.items = []
         self.table.setRowCount(0)
         self.progress.setValue(0)
@@ -307,8 +323,12 @@ class BatchDialog(BrandedDialog):
             )
 
     def _submit(self):
-        if self._thread or self._checked != (self.sources.toPlainText(), self.options()):
-            self.status.setText(self.text("batch.recheck"))
+        if self._thread:
+            return
+        try:
+            self.options().validate()
+        except WorkflowError as error:
+            self.status.setText(self.text(error.key, **error.params))
             return
         if (
             self.mode.currentData() != "download"
@@ -321,6 +341,10 @@ class BatchDialog(BrandedDialog):
                 self.status.setText(self.text(error.key, **error.params))
                 self._refresh()
                 return
+        if self._checked != self.sources.toPlainText():
+            self._run_after_check = True
+            self._prepare()
+            return
         self.submitted.emit([item.info for item in self.items if item.info], self.options())
 
     def retranslate(self):
@@ -346,8 +370,23 @@ class BatchDialog(BrandedDialog):
     def _finished(self):
         self._thread = self._worker = None
         self._refresh()
+        run, self._run_after_check = self._run_after_check, False
         if self._pending_close:
             super().reject()
+        elif run and self._checked is not None and any(item.info for item in self.items):
+            self._submit()
+
+    def done(self, result):
+        if self._remember:
+            # Losing this convenience file must never block closing the window.
+            with suppress(OSError):
+                text = self.sources.toPlainText().strip()
+                if text and result != self.DialogCode.Accepted:
+                    self._draft.parent.mkdir(parents=True, exist_ok=True)
+                    self._draft.write_text(text, encoding="utf8")
+                else:
+                    self._draft.unlink(missing_ok=True)
+        super().done(result)
 
     def reject(self):
         if self._worker:

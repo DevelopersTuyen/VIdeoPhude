@@ -65,6 +65,40 @@ class ImageReader(Protocol):
     def read(self, image: Path, cancel: Event, *, scope: str = "all") -> str: ...
 
 
+class SceneRenderer(Protocol):
+    """Render one trusted image/audio scene; identity participates in artifact caching."""
+
+    cache_key: dict
+
+    def render(
+        self,
+        image: Path,
+        audio: Path | None,
+        frames: int,
+        output: Path,
+        cancel: Event,
+        report: Callable[[int], None] | None = None,
+        *,
+        scene_index: int = 0,
+    ) -> None: ...
+
+
+class ImageGenerator(Protocol):
+    fingerprint: dict
+
+    def prepare(self, cancel: Event) -> None: ...
+    def generate(
+        self,
+        prompt: str,
+        output: Path,
+        width: int,
+        height: int,
+        seed: int,
+        report: Report,
+        cancel: Event,
+    ) -> None: ...
+
+
 class SocialPublisher(Protocol):
     def publish(
         self,

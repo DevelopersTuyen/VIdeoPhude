@@ -1,0 +1,11 @@
+{
+  "description": "AI-generated layout preview, no personal photo supplied",
+  "model": "Lykon/dreamshaper-8-lcm",
+  "revision": "4645d8bc6a8e6b106d21606d63e8460cdad4f1a6",
+  "seed": 42,
+  "steps": 4,
+  "prompt": "A cozy home office, wooden desk with a laptop and green plant, warm morning sunlight through window, cinematic photograph, detailed, no people, no text",
+  "sample_image_sha256": "7bab841708e1bdf475601f83decbb8ebc4347d8b27f3ec5e9fd9c52a768dbec6",
+  "model_license": "CreativeML Open RAIL-M",
+  "license_source": "https://github.com/CompVis/stable-diffusion/blob/main/LICENSE"
+}

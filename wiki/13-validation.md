@@ -1,5 +1,321 @@
 # Bản ghi kiểm chứng — 2026-11-30
 
+## Tạo video ba bước và kiểm tra trước đẩy Git — 2026-12-16
+
+- Chốt toàn bộ mã kết hợp trước commit:
+  `.venv/Scripts/python.exe -m pytest code/tests ungdungquanlykey/tests -q --junitxml=logs/prepush-regression.xml`:
+  **1241 passed**, 465,06 giây, exit 0; không có test bỏ qua.
+  Ruff check + format check **265 file** đạt; staged diff check đạt.
+  Các file thực thi/kiểm thử không đổi giữa snapshot trước chạy và phần đưa vào commit.
+
+- Màn tạo chia Mẫu và nhân vật → Nội dung → Xem và chỉnh; một nút chính thay đổi theo bước,
+  menu Dự án, công cụ/cài đặt/thủ công/bài đăng thu gọn. Native mỗi bước thường có tối đa 5 nút bấm.
+  Ảnh và hoạt hình tạo liền đến preview, sửa lời yêu cầu cập nhật, người dùng bấm duyệt rõ ràng mới hoàn thành.
+- `test_simple_creation_ui.py test_flow.py`: **25 passed**, 34,30 giây,
+  `logs/creation-simple-integrated.xml`. Nhóm kiểm thêm việc mở lại giữ đúng giọng của tập và hồ sơ kênh.
+  Baseline màn tạo/hoạt hình/ảnh/series/template/LumReels: **100 passed**, 24,60 giây,
+  `logs/creation-simple-baseline.xml`, trước ca mới về giọng khi mở lại.
+- Nhóm nút chính chạy CreationService/FFmpeg/WAV/video thật với AI/ảnh/giọng provider fixture:
+  nội dung → 2 cảnh/2 giây/60 frame → sửa lời → preview revision mới → bấm duyệt → History.
+  Không coi ca này là đo chất lượng model ảnh hay giọng thật.
+- Lỗi giữa chừng giữ scene ID/lời và tiếp tục tài sản/render, không viết lại kịch bản;
+  đóng hủy/chờ worker, đổi VI/EN giữ widget/nội dung, chọn series bằng Continue hoặc bấm tab đều gắn đúng snapshot.
+  Thao tác thủ công cũ còn trong phần thu gọn, test mở phần đó trước khi kiểm nút.
+- Native Windows: `logs/creation-simple-native.py`, `logs/creation-simple-native/result.json`:
+  Setup/Content/Review ở 980×760 và 800×600, VI/EN, khôi phục video 3D thật 10 giây đã dựng trước,
+  sửa lời làm nút chuyển Cập nhật đúng; không render/đăng mới trong lượt native này.
+  Đã xem `setup-vi.png`, `content-800.png`, `review-800.png` trong cùng thư mục.
+- Lần native đầu phát hiện mở lại đã thay `profile.audio` bằng audio của tập, làm identity không khớp preview.
+  Đã sửa giữ cấu hình khi đọc form; chỉ cập nhật giọng của hồ sơ khi người dùng đổi/lưu giọng rõ ràng.
+  Ca hồi quy riêng và mở lại preview 3D thật sau sửa đạt.
+- Kiểm file trước commit: không có config cá nhân/runtime/model/video hoặc file trên 10 MiB trong phần chuẩn bị Git;
+  không thấy token thật theo các mẫu kiểm tra. Token giả trong test Telegram là fixture đã có, được đối chiếu rõ ràng.
+  Audit ở `logs/prepush-audit.json`; không đưa log hay dữ liệu kiểm thử riêng lên repo.
+- Hướng dẫn `70-creation-simple-ui.md`; bổ sung luồng nối chức năng tại `69-linked-functions.md`.
+  Không build product trong đợt này. Mã nguồn được đẩy theo yêu cầu người dùng, không kèm dữ liệu runtime.
+
+## Hồ sơ bộ phim và từng tập — 2026-12-16
+
+- Thêm hồ sơ local nhiều bộ phim và ba vai nhân vật, mẫu đúng Vịt Báo–Heo Lươn–Chó Khịa,
+  mặc định 3D/9:16/60 giây. Mỗi tập có ID, số tập, tên, nháp và snapshot hồ sơ riêng;
+  sửa thư viện không đổi tập cũ, áp dụng vào tập cũ là thao tác rõ ràng và hủy duyệt cũ.
+- `.venv/Scripts/python.exe -m pytest code/tests ungdungquanlykey/tests -q --junitxml=logs/series-regression.xml`:
+  **1216 passed**, 240,60 giây, exit 0; không có test bỏ qua.
+- Nhóm mới `test_series.py`: **16 passed**, 2,88 giây, `logs/series-focused.xml`;
+  baseline `test_actor_animation.py test_creation.py test_animated_templates.py test_automatic_creation.py`:
+  **71 passed**, 35,24 giây, `logs/series-baseline.xml`.
+  Ruff check + format check **260 file** đạt; `git diff --check` đạt.
+- Kiểm profile roundtrip/giới hạn/tên khác nhau/path ID, lưu và giữ counter khi chỉnh hồ sơ,
+  cấp số từ nhiều thread trong cùng app, import tập số 8 tạo tập tiếp từ số 9;
+  tập 1/tập 2 không mất nội dung hoặc snapshot, áp dụng profile mới hủy duyệt đúng một tập,
+  dự án cũ/hash duyệt vẫn tương thích, AI nhận đúng hồ sơ và số tập (provider fixture).
+- Parse kịch bản 60 giây với tên riêng: bỏ nhãn tên khỏi lời đọc, giữ câu cửa miệng/cười,
+  tên tùy chỉnh trong diễn biến ánh xạ đúng actor, không gọi AI khi script đủ mốc.
+  Test HTML escape/tên 2D/cache, UI editor sửa tên/đổi VI–EN tại chỗ/lưu/lỗi vẫn giữ input,
+  main UI tạo hai tập và khôi phục tập 1 đạt.
+- Native Windows: `logs/series-native.py`, `logs/series-native.log`,
+  ảnh `logs/series-native/{series-overview-vi,character-duck-vi,character-duck-en,episode-one-vi,episode-two-800,episode-two-en}.png`:
+  profile mặc định, tạo hai tập qua UI thật, kiểm snapshot/tập 1, 760×690 và 800×600, VI/EN đạt.
+  Đã xem ảnh hồ sơ và màn tạo tập ở kích thước nhỏ; dùng QA root riêng, không sửa hồ sơ/draft người dùng.
+- Binary/plan thật: `logs/series-real.py`, `logs/series-real.log`, `logs/series-real/result.json`.
+  Policy offline; preflight Blender thật, đọc script tên riêng **2 cảnh × 30 giây** không gọi model,
+  lưu plan/hồ sơ/thoại đúng vào `logs/series-real/episode-plan.json`.
+  LumReels thật dựng **1 giây/30 frame** ở lớp học với nhãn **Vịt Báo–Heo Lươn–Chó Khịa**;
+  đã xem `logs/series-real/named-actors-frame.png`. Audio đoạn kiểm nhãn là silence có chủ ý,
+  không coi là thử giọng diễn xuất hoặc đã dựng trọn tập 3D 60 giây.
+- Hướng dẫn `68-series-and-character-profiles.md`. Giọng hiện vẫn dùng chung theo cài đặt tập;
+  mô tả giọng/ngoại hình hướng dẫn viết kịch bản, chưa sinh mesh/trang phục/màu/voice mới,
+  chưa phân vai giọng/lip-sync hoặc nghiệm thu chất lượng phim qua nhiều tập. Chưa build/push.
+
+## Thư viện nhân vật 2D/3D chung — 2026-12-16
+
+- Thư viện chung 30 mẫu: 24 bố cục ảnh + 3 bối cảnh 2D + 3 bối cảnh 3D. Chọn mẫu chuyển đúng chế độ,
+  khung dọc và bộ dựng; không ẩn thư viện trong chế độ hoạt hình. AI nhận đúng bối cảnh mẫu.
+  Các mẫu dùng chung cast/động tác dựng sẵn; không phải model sinh nhân vật/chuyển động bất kỳ.
+- `.venv/Scripts/python.exe -m pytest code/tests ungdungquanlykey/tests -q --junitxml=logs/animated-templates-regression.xml`:
+  **1194 passed**, 267,42 giây, exit 0; không có test bỏ qua. Lượt này trước chốt prompt bối cảnh và sáu test thêm.
+- Chốt sau prompt bối cảnh đúng mẫu và sáu ca tương ứng:
+  `.venv/Scripts/python.exe -m pytest code/tests/test_animated_templates.py code/tests/test_actor_animation.py code/tests/test_template_library.py code/tests/test_automatic_creation.py code/tests/test_creation.py -q --junitxml=logs/animated-templates-delivery.xml`:
+  **85 passed**, 50,07 giây, exit 0. Ruff check/format 256 file đạt sau thay đổi này.
+- Sau sửa timestamp ghép AAC: `test_animated_templates.py test_image_video.py test_actor_animation.py`,
+  **60 passed**, 24,11 giây, `logs/animated-timeline-focused.xml`.
+  Test kiểm cả đầu PTS video bằng 0 và số frame sau gắn phụ đề; speech/render3D trong test routing là fixture,
+  bằng chứng binary/model thật tách bên dưới.
+- Bộ kiểm mới gồm: dữ liệu 3D/roundtrip/động tác/trạng thái đĩa qua cảnh, scene cache khác bối cảnh,
+  ZIP Unicode/chặn traversal/link/hủy, offline không tải, không chuyển secret qua môi trường,
+  cài lỗi giữ runtime cũ, SHA binary/marker; routing 3D giữ preview khi duyệt, không gọi bộ dựng 2D.
+  Gallery lọc nhóm/chọn mẫu/đổi mode/giữ lời/VI–EN/giữ kích thước khi tạo mới; GIF chạy/dừng được.
+- **Bộ dựng thật**: tải gói Blender 4.5.3 Windows x64 từ nguồn chính thức, SHA đã đối chiếu;
+  `logs/download-blender-package.log`, `logs/install-blender-runtime.log`: tải/giải nén/smoke/activate đạt.
+  Runtime riêng, không đổi lock hoặc Python/Whisper/PyAV. Worker bpy kèm nguồn + GPL-3.0-or-later notice.
+- Sáu PNG/GIF đều dựng thật bằng hai renderer tương ứng, không dùng mock/model ảnh để giả chuyển động:
+  `logs/generate-animated-template-previews.log`, `logs/animated-template-preview-provenance.json`.
+  Các GIF có ít nhất 20 frame khác nhau, 320×568; ảnh/clip minh họa do dự án tạo, không chứa video khách.
+- **Pipeline sản phẩm thật**: `logs/animated-3d-product-real.py`,
+  `logs/animated-3d-product-real-result.json`, `logs/animated-templates-real-review.json`:
+  Blender EEVEE + VieNeu offline + ghép/phụ đề qua CreationService;
+  **2 cảnh × 5 giây, 480×854, 30 fps, 10,00 giây/300 frame**, có tiếng (RMS ~0,0836),
+  ảnh nhân vật/đạo cụ thay đổi; kiểm trạng thái duyệt dùng lại preview đạt.
+  Lần đầu mất ~296 giây trên Intel Iris Xe/i7-1185G7 khi có tác vụ kiểm tra khác;
+  lượt sửa AAC chỉ tái ghép từ WAV/cảnh có sẵn mất ~8,95 giây, không phải tốc độ dựng mới.
+  Lần đầu phát hiện video ghép lệch 42,6 ms do AAC priming, gắn CFR sinh frame 301;
+  đã sửa `join_stills` giữ timestamp đầu vào, timeline version làm mới ghép và giữ scene cache/revision cũ.
+- Bản thuận tiện xem: `output/mau-hoat-hinh-2d-3d-20261216/nhan-vat-3d-10s.mp4`,
+  `6-mau-nhan-vat.png`, `canh-3d-chi-tay.png`, `canh-3d-phun-lua.png` trong cùng thư mục.
+  Đã xem khung 3D có lửa/đạo cụ/phụ đề và ảnh gallery native.
+- Kịch bản thô 3D có thời gian: `logs/3d-raw-script-qa.py`, `logs/3d-raw-script-qa/result.json`:
+  preflight runtime thật, 2 cảnh × 10 giây, parse/direction offline, cấm gọi model trong ca này, đạt.
+  Không coi ca parse này là đã dựng thêm video 20 giây.
+- Native Qt: `logs/animated-templates-native.py`, `logs/animated-templates-native.log`:
+  gallery 1000×760, nhóm 3D tại 800×600, VI/EN, QMovie đang chạy, CreationDialog 3D đổi chữ tại chỗ đạt.
+  Ảnh trong `logs/animated-templates-native/`. QA dùng draft riêng; con trỏ active cũ đã được khôi phục,
+  dự án/video kiểm thử được giữ trong gần đây, không xóa config/output/draft cũ.
+- Ruff check + format check **256 file** đạt. Hướng dẫn `67-animated-template-library.md`.
+  Chưa build product/push; chưa kiểm máy khách, video 3D 30 giây/sáu cảnh, giọng theo vai/lip-sync,
+  tạo nhân vật tùy ý hoặc các model Wan/FramePack/ToonCrafter/Hunyuan3D/UniRig/Rhubarb/RIFE.
+
+## Thư viện 24 mẫu / 7 nhóm — 2026-12-16
+
+- Danh mục giữ 5 ID cũ và thêm 19 mẫu với bố cục riêng, 7 nhóm có tìm không dấu/lọc/đếm.
+  Thumbnail dùng đúng renderer, tạo ở worker có cache, hủy/chờ đóng; đổi ngôn ngữ cập nhật tại chỗ.
+  Cache ảnh cảnh/renderer gắn phiên bản bố cục và định nghĩa mẫu để không dùng nhầm ảnh cũ.
+- `.venv/Scripts/python.exe -m pytest code/tests ungdungquanlykey/tests -q -o faulthandler_timeout=60 --junitxml=logs/template-library-regression.xml`:
+  **1172 passed**, 266,44 giây, exit 0. Không có test bị bỏ qua trong lượt này.
+- Sau chốt vùng chữ dành cho phụ đề ở khung ngang và thêm kiểm tra liên quan:
+  `.venv/Scripts/python.exe -m pytest code/tests/test_template_library.py code/tests/test_automatic_creation.py code/tests/test_creation.py code/tests/test_actor_animation.py code/tests/test_lumreels.py -q -o faulthandler_timeout=60 --junitxml=logs/template-library-focused.xml`:
+  **73 passed**, 48,99 giây, exit 0. Ruff check + format check **252 file** đạt; `git diff --check` đạt.
+- `test_template_library.py`: render ảnh thật đủ 24 mẫu × 3 tỉ lệ, có logo/tên kênh,
+  kích thước đúng và không trùng ảnh bố cục; vùng mô tả nằm trên band phụ đề tính từ engine thật.
+  5 kiểu camera zoom/pan/chuyển dọc/phóng theo nhịp/đứng yên đều chạy FFmpeg thành MP4 có audio,
+  15 frame/0,5 giây. Pipeline CreationService với mẫu mới giữ revision và ảnh bìa/preview/SRT thật.
+  Speech trong bộ test là fixture; không coi là phép đo chất lượng AI ảnh/giọng.
+- UI kiểm tìm `my pham`, nhóm rỗng, giữ mẫu khi đổi VI/EN, đổi ngôn ngữ nhanh khi worker đang chạy,
+  dùng lại cache không render lại, đóng khi còn worker và chặn áp dụng mẫu đã bị lọc ẩn.
+  Đã cập nhật fixture gallery cũ vốn cố định 5 mẫu và đồng bộ việc chờ thumbnail hoàn tất.
+- Native UI: `logs/template-library-native.py`, `logs/template-library-ui-result.json`,
+  `logs/template-library-{vi,sales,search,en,small}.png`, kích thước 1000×760 và 800×600.
+  Đã xem contact sheet `logs/template-library-24-previews.png`: 24 bố cục có khung/ảnh/chữ/trang trí riêng.
+  Dùng chung ảnh mẫu để so bố cục; ảnh này không phải kết quả AI theo sản phẩm của người dùng.
+  Bản xem thuận tiện: `output/thu-vien-24-mau-20261216/24-mau-video.png`.
+- Không đổi dependency/lock, không cần tải model để mở thư viện, chưa build product/push.
+  Các mẫu này thuộc video từ ảnh; hoạt hình nhân vật 2D vẫn theo `64-actor-animation-2d.md`.
+  Hướng dẫn thư viện: `65-template-library.md`.
+
+## Hoạt hình nhân vật 2D trong ứng dụng — 2026-12-15
+
+- Đã nối chế độ `animation2d` vào CreationDialog/CreationService, không chỉ prototype ngoài UI.
+  Kịch bản có mốc đọc trực tiếp để giữ lời và thời lượng; ý tưởng tự do dùng schema hành động theo actor.
+  Thư viện Việt/Anh đối chiếu động tác rõ trong mô tả; người dùng sửa tay từng nhân vật.
+- `.venv/Scripts/python.exe -m pytest code/tests ungdungquanlykey/tests -q -o faulthandler_timeout=60 --junitxml=logs/animation-complete-regression.xml`:
+  **1159 passed**, 312,80 giây, exit 0. Lượt này trước tối ưu đọc trực tiếp kịch bản có mốc.
+  Sau tối ưu và sửa UI, nhóm chốt
+  `test_actor_animation.py test_creation.py test_automatic_creation.py test_lumreels.py`:
+  **59 passed**, `logs/animation-delivery-focused.xml` (gồm cấu trúc AI mỗi actor một trường).
+  Ruff check + format check 250 file đạt; không đổi lock Python/model Whisper/PyAV.
+- Nhóm mới kiểm tra dữ liệu actor/động tác, JSON/SVG chống chèn mã, trạng thái thức ăn qua cắt cảnh,
+  hủy/tiếp tục chọn động tác, một request kịch bản+động tác, đọc kịch bản không gọi model,
+  worker auto dựng nhưng không tự duyệt, giữ preview khi duyệt, hai cảnh cùng ảnh/giọng không dùng nhầm cache,
+  chế độ ảnh cũ, VI/EN đổi tại chỗ và nút chỉnh động tác sáng ngay khi chọn dòng.
+- Bộ dựng thật: `logs/install-animation-runtime.py`, `logs/install-animation-runtime-retry.log`.
+  Lần đầu Windows giữ tệp sau smoke render gây WinError 5 khi đổi tên; đã thêm chờ/thử lại có hủy,
+  giữ bản cũ nếu kích hoạt thất bại. Lượt lại cài và dựng thử thành công ở runtime riêng của workspace.
+- Bài thật qua **CreationService**: `logs/animation-product-real.py`,
+  `logs/animation-product-real-accepted.log`, `logs/animation-product-real-result.json`:
+  policy offline; bắt đầu từ kịch bản thô, **6 cảnh × 5 giây**, **6/6 lời giữ nguyên**;
+  giọng Adam bựa dùng WAV thật đã tạo trước đó; MP4 **30,000 giây, 900 frame**, có audio/phụ đề.
+  Tổng lượt 189,657 giây khi đang chạy hồi quy, không phải benchmark hoặc tốc độ tạo WAV mới.
+  Preview vẫn chưa duyệt; kiểm trạng thái duyệt không cần dựng lại đạt.
+- Ý tưởng tự do: `logs/animation-freeform-real.py`, `logs/animation-freeform-real.json`:
+  Qwen 3.5 4B thật, **một request**, hai cảnh có động tác, không yêu cầu ảnh/mô tả ảnh,
+  tổng 41,219 giây; mới kiểm phần lên cảnh/động tác, không coi là benchmark hay nghiệm thu mọi kịch bản.
+  Lượt đầu model trả trùng actor khiến validation chặn; đã đổi schema sang object một trường/actor,
+  lượt thật sau đổi đạt. Tiêu đề model vẫn có thể sai ngôn ngữ; cần duyệt/sửa nội dung model sinh.
+- `logs/review-actor-product.py`, `logs/animation-accepted-review.json`: pixel của Vịt đổi vị trí khi
+  ngã/chạy; vùng lửa 0→787 pixel; vùng xúc xích 240→0 sau khi ăn. Đã xem contact sheet 6 cảnh.
+  Bản xem: `output/hoat-hinh-2d-xuc-xich-moi-20261215-234709/hoat-hinh-2d-30s.mp4`,
+  kèm project JSON/SRT/TXT/contact sheet/ghi chú. Bản này không phải pipeline ảnh lỗi trước đó.
+- Native UI: `logs/actor-ui-review.py`, `logs/actor-{creation-vi,scenes-vi,actions-vi,scenes-en,scenes-small}.png`.
+  Đã xem 1040×820 và 800×600: ở cửa sổ nhỏ cuộn ngang bảng thay vì ép cột lời thoại quá hẹp,
+  cuộn dọc các công cụ; nút diễn xuất bật đúng, ảnh cast riêng và ngôn ngữ đổi tại chỗ.
+- Giới hạn: ba actor và sân vườn cố định; một giọng cho toàn bộ thoại, chưa lip sync/3D/sinh video tự do.
+  AI trước khi đối chiếu đã từng chọn idle sai; không coi output JSON đúng schema là đúng diễn xuất.
+  Chưa build product/push Git. Hướng dẫn `64-actor-animation-2d.md`.
+
+## Tạo ảnh local, mẫu bố cục và bài thử xúc xích — 2026-12-15
+
+- 8 ca mới tại `code/tests/test_automatic_creation.py`: tự tạo ảnh không ảnh đầu vào,
+  cache/tạo lại một cảnh, giữ ảnh sản phẩm thật, hủy/tiếp tục, AI giữ thời lượng và truyền cast,
+  chặn ID sai, 5 bố cục khác nhau, video thật đúng frame/audio, gallery/metadata/đổi ngôn ngữ.
+  Model trong ca tự động là fixture; không tính là kiểm chứng chất lượng ảnh.
+- Nhóm liên quan `test_automatic_creation.py test_creation.py test_image_video.py test_lumreels.py test_workflow_ui.py`:
+  **68 passed**, 28,54 giây ở lượt chốt UI. Ruff check/format 245 file đạt.
+- Thêm duration tùy chọn vào ImageScene; giá trị mặc định bị loại khỏi fingerprint cũ.
+  Fixture mô phỏng định dạng cũ được sửa để loại trường mới này; riêng `test_comment_layout.py`
+  **18 passed**, 4,39 giây. Một lượt toàn bộ trước khi sửa fixture: 1138 passed/1 fixture failed;
+  lượt toàn bộ sau sửa đạt **1139 passed**, 226,28 giây (`logs/automatic-images-final-regression.xml`).
+- Thật/offline: `logs/local-image-real.py`, `logs/local-image-real-result.json`:
+  model 2.133.804.992 byte, SHA ghim đúng, tạo ảnh 384×512 trên CPU khi policy offline,
+  87,703 giây tính cả kiểm/nạp model trong lượt đó. Không phải benchmark cho mọi máy.
+- Vulkan: `logs/local-image-vulkan-real.py`, `logs/local-image-vulkan-result.json`:
+  Intel Iris Xe được CLI nhận diện, dựng ảnh offline thành công; tổng 54,5 giây gồm setup/kiểm.
+  Không suy ra các GPU/driver khác đều được hỗ trợ. Không thay dependency Python/Whisper/PyAV.
+- `logs/automatic-creation-real.py`: Qwen 3.5 4B → hai cảnh/ảnh → VieNeu Adam bựa → FFmpeg,
+  không có ảnh đầu vào, MP4 11,80931 giây, duyệt cuối và bộ nội dung đăng thành công.
+  Tổng 349,25 giây khi còn kiểm tra khác; chỉ chứng minh service, không đo chất lượng tổng quát.
+- Bài user **Vụ trộm xúc xích thế kỷ**:
+  `logs/sausage-parse-real-result.json` chứng minh Qwen trả 6 cảnh, 6 duration=5,
+  6/6 đoạn lời thoại giữ nguyên. `logs/sausage-story-result.json` và `logs/sausage-review-path.json`
+  ghi pipeline ảnh/giọng/phụ đề, 0 ảnh cung cấp, MP4 **30,042643 giây**,
+  timeline 0–5/5–10/10–15/15–20/20–25/25–30. VieNeu dùng một giọng Adam bựa.
+- Đã xem contact sheet 6 ảnh và khung hình MP4: **không đạt yêu cầu nhân vật**.
+  Model trộn loài/màu/hình dáng; cảnh chỉ có chuyển động máy quay, chưa diễn hoạt động tác.
+  Đã ghi `quality_pass=false`, không coi pipeline xuất được file là nghiệm thu hoạt hình.
+  Bản xem `output/test-vu-trom-xuc-xich-20261215-192849/`, có `DANH-GIA.txt`.
+- Native UI gallery/6 cảnh/thiết lập và 800×600 Việt–Anh:
+  `logs/automatic-creation-native.py`, `logs/automatic-ui-result.json`,
+  `logs/automatic-{gallery-vi,scenes-vi,scenes-en,scenes-small,setup-en}.png`.
+  UI dùng dữ liệu thật đã tạo, không tự gọi model/mạng khi mở màn hình.
+- Theo chỉnh lại của user, bản **hoạt hình 2D có actor rig và chuyển động** ban đầu:
+  `logs/animal-animation-test.py` dùng Qwen chọn JSON động tác trong thư viện giới hạn theo actor,
+  LumReels dựng SVG rig có hành động. Sau đó đã tích hợp vào UI/service và kiểm theo mục mới phía trên;
+  vẫn chưa có 3D hoặc model video tự do đã đo.
+
+## LumReels chuyển động và video dài → Shorts — nguồn local 2026-12-15
+
+- Lượt toàn bộ chốt:
+  `.venv/Scripts/python.exe -m pytest code/tests UngdungQuanLyKey/tests -q -o faulthandler_timeout=60 --junitxml=logs/motion-shorts-final-regression.xml`:
+  **1131 passed**, 178,61 giây, exit 0; không bỏ qua ca playback từng bị kẹt.
+- Nhóm chốt `.venv/Scripts/python.exe -m pytest code/tests/test_shorts.py code/tests/test_lumreels.py code/tests/test_creation.py code/tests/test_discovery_simple.py -q --junitxml=logs/motion-shorts-focused.xml`:
+  **49 passed**, 17,05 giây. Gồm 8 ca Shorts và 12 ca LumReels (có parametrization),
+  các ca tạo video/discovery cũ.
+- Sau chốt dùng chung Whisper để tránh nạp hai model, chạy nhóm liên quan
+  `.venv/Scripts/python.exe -m pytest code/tests/test_shorts.py code/tests/test_creation.py code/tests/test_lumreels.py code/tests/test_image_video.py code/tests/test_workflow_ui.py -q --junitxml=logs/motion-shorts-focused.xml`:
+  **68 passed**, 32,72 giây, exit 0. Kiểm cửa sổ Shorts giữ đúng instance transcriber của pipeline.
+  Sau bổ sung hợp đồng `SceneRenderer` và thông báo lỗi tải đúng bộ chuyển động,
+  nhóm `test_lumreels.py test_image_video.py`: **32 passed**, 9,80 giây, exit 0.
+- Một lượt hồi quy bị kẹt ở `VideoEditorDialog.done → QMediaPlayer.stop` của ca editor cũ
+  `test_editor_split_text_position_undo_language_and_cancel`; đã xác định stack bằng py-spy
+  cài riêng trong `logs/qa-pyspy` (không thêm dependency vào môi trường ứng dụng).
+  Dừng đúng PID pytest do tác vụ tạo; ca này chạy riêng **1 passed**, 1,96 giây.
+  Đây là hiện tượng không ổn định của lượt kiểm playback native, chưa coi là đã sửa lỗi Qt.
+  Lượt chốt chạy lại tuần tự với `-o faulthandler_timeout=60`; không đổi hoặc bỏ qua ca kiểm này.
+- Ruff check và format toàn `code`: **239 file**, đạt; `git diff --check` đạt.
+  Không thay dependency lock hay PyAV/Whisper/Python SDK.
+- Test media tự tạo dùng FFmpeg thật: cắt đúng mốc, khung 480×854, audio, cue/SRT rebasing,
+  gắn chữ, bản soạn/tag, giữ revision, hủy sau clip đầu và tiếp tục không render lại clip đó,
+  chặn nguồn bị đổi. Cắt tay không cue vẫn đọc lại được manifest; preview không vào History.
+- Test AI fixture kiểm schema enum đúng cue ID, phản hồi sai bị chặn, dedup và cache từng phần.
+  Test UI sửa mốc sai khóa xuất, sửa lại mở, checkbox giữ qua lưu/đổi VI/EN;
+  main mở một dialog và chờ worker khi đóng. Test installer: ZIP traversal/Windows path/link,
+  offline không tải/chạy lệnh, marker thiếu/hash binary sai, không chuyển key/token qua env,
+  hủy/timeout tiến trình thật và mặc định ảnh tĩnh không gọi runtime.
+- Bộ cài sản phẩm thật: `logs/motion-production-qa.py`, `logs/motion-production-result.json`.
+  Tải 3 archive SHA đã ghim, npm ci, setup, dựng cảnh thử rồi ghi installed.json thành công
+  trong root QA riêng; tổng 185,53 giây của máy phát triển/lượt tải đó, không phải benchmark cho khách.
+  Render trượt ngang 2 giây: **60 frame**, chênh lệch pixel trung bình frame đầu/cuối **9,8018**,
+  H.264/audio/kích thước/thời lượng hợp lệ. File và ảnh đầu/cuối ở `logs/motion-product-qa/`.
+- Model/binary thật: `logs/motion-shorts-real.py` đã chạy VieNeu
+  `vieneu-3.8.7-adam-bua` CPU + hai cảnh LumReels + ghép/gắn phụ đề/duyệt thành phẩm,
+  MP4 **8,342643 giây**. Video có trong manifest QA
+  `logs/motion-product-qa/output/creative-8c06c8dac2ef4f288d67dde870c8b6c4/job.json`.
+  Dùng lại được 4 cue từ video hoàn thành; Whisper base thật nhận dạng ra 2 cue.
+  Lần đầu Qwen trả ID 0 không tồn tại và bị chặn; sau sửa schema enum,
+  `logs/shorts-real-retry.py` với **qwen3.5:4b** trả ID đúng, xuất đoạn **0–8,24 giây** thành công,
+  lưu MP4/post/tags; kết quả `logs/shorts-real-result.json`, 26,344 giây trong lượt đó.
+  Đây là chuỗi kiểm service qua các lượt, không phải E2E UI hay đo chất lượng nội dung tổng quát.
+- Native Windows VI/EN, profile motion và Shorts 1060×800/800×600 đã xem:
+  `logs/motion-shorts-native.py`, `logs/motion-shorts-native.json`,
+  `logs/motion-ui-{vi,en}.png`, `logs/shorts-ui-{vi,en,small}.png`.
+  UI dùng fixture/0 request mạng; media thật được xem tại
+  `logs/motion-real-frame.png`, `logs/shorts-real-frame.png`.
+- Chưa đo video dài hàng chục phút/4 giờ, máy khách/GPU khác, chất lượng chọn highlight,
+  chưa đóng gói EXE/ZIP hoặc tự đăng từ các luồng mới. Giữ giới hạn trong wiki 61/62.
+
+## Tạo video từ ý tưởng/ảnh sản phẩm — nguồn local 2026-12-15
+
+- `.venv/Scripts/python.exe -m pytest code/tests UngdungQuanLyKey/tests -q --junitxml=logs/creation-final-regression.xml`:
+  **1111 passed**, 184,25 giây, exit 0. Sau chốt nhỏ options editor/nhãn hồ sơ/cache version:
+  `.venv/Scripts/python.exe -m pytest code/tests/test_creation.py code/tests/test_discovery_simple.py code/tests/test_image_video.py code/tests/test_content_research.py -q`:
+  **93 passed**, 13,69 giây ở lượt chốt nhãn ngôn ngữ/hiển thị ảnh. Không cộng các lần chạy lặp thành số ca mới.
+- Ruff check và format toàn `code`: **232 file**, đạt. Không đổi requirements lock/PyAV/Whisper.
+- 17 ca riêng: source/dữ liệu sai, approval/hash, phản hồi AI, ảnh/lời theo cảnh, MP4 thực,
+  preview chưa vào History, bản hoàn thành đọc lại được, bộ caption/post, cache chỉ chạy lại cảnh cần thiết,
+  hủy/tiếp tục, lỗi nhạc giữ hình/phụ đề, metadata mới không ghi đè revision đã duyệt,
+  nguồn Khám phá mở đúng dự án, UI đổi tại chỗ, main đóng chờ worker, profile giữ giọng/ngôn ngữ.
+  Phần giọng/AI trong các test tự động là fixture, không coi là đo chất lượng model.
+- Service thật: `logs/creation-real.py`, `logs/creation-real-result.json`.
+  Qwen `qwen3.5:4b` local tạo hai cảnh, VieNeu `vieneu-3.8.7-adam-bua` CPU tạo tiếng;
+  FFmpeg xuất video 8,80931 giây, SRT/TXT/bài soạn/ảnh bìa và duyệt cuối thành công.
+  Tổng 139,53 giây trong lượt đầu có tải model vào RAM/chạy kiểm tra khác song song;
+  đây là số của một mẫu, không phải benchmark tốc độ cho khách. Không gọi media API trả phí.
+- Đã chạy lại mẫu thực với cache/nguồn chốt trước tinh chỉnh options cuối: 7,12 giây,
+  không gọi lại AI hay tạo lại tiếng, video mới theo revision. Không dùng để so sánh hiệu năng model.
+- Native Windows `logs/creation-native.py`, `logs/creation-ui-native.json` và ảnh
+  `logs/creation-ui-{content-vi,profile,scenes-vi,scenes-en,small}.png` đã xem;
+  dữ liệu UI fixture, 0 request mạng, 800×600 giữ footer. Khung hình video thật đã xem ở
+  `logs/creation-real-frame.png`, có dấu Việt và chữ phụ đề.
+- Chưa kiểm toàn luồng thao tác UI bằng giọng thật, máy khách sạch, chất lượng nội dung/timing rộng,
+  LumReels/Flow/Veo, đăng bài thật hoặc lệnh tạo nội dung qua Telegram. Chưa build EXE.
+
+## Khám phá ít thao tác — nguồn local 2026-12-15, chưa build
+
+- `.venv/Scripts/python.exe -m pytest code/tests -q --junitxml=logs/discovery-simple-regression.xml`:
+  **1071 passed**, 207,47 giây, process exit 0. Bản chốt sau thêm kiểm tra hiển thị đăng nhập
+  và trigger menu: 22 ca discovery/session đạt; chạy cùng `UngdungQuanLyKey/tests` là **45 passed**,
+  5,73 giây (23 ca admin, không thay mã admin). Không cộng lại các ca đã chạy lặp thành tổng mới.
+- Nhóm discovery/content/keyword/session/platform/recall ban đầu: **140 passed**, 5,82 giây;
+  giữ tìm theo từ khóa/dịch, partial results, offline, hủy và Qt worker.
+- Ruff check toàn `code` đạt, format **226 file** đạt; `git diff --check` không lỗi whitespace.
+- Các ca mới dùng provider giả: nhớ bộ lọc, từ chối preference hỏng, không lưu key/từ khóa vào preference,
+  quyền lần đầu không tự bật, nhớ theo lựa chọn/thu hồi/thêm nền tảng, lịch sử offline không chạy request,
+  giữ kết quả/từ khóa giữa tab, đổi ngôn ngữ tại chỗ, chuyển link tạo tác vụ, thao tác menu thật.
+- QA Windows native: `logs/discovery-simple-native.py`, báo cáo `logs/discovery-simple-native.json`;
+  ảnh `logs/discovery-simple-{vi,en,filters,saved,history,small}.png`, đã xem màn chính và màn nhỏ.
+  Platform `windows`, 1040×780 và 800×600; footer có đủ ba hành động chính.
+  **Dữ liệu metadata fixture, 0 request mạng**; không phải kiểm chứng tìm kiếm live hay tải video thật.
+- Chưa chạy lại live mọi nền tảng, chưa đo chất lượng tìm mới, chưa build EXE hoặc thay bản portable.
+  Không chạy model/đăng bài/đổi key của người dùng. Chức năng sáng tạo/LumReels trong kế hoạch còn ở backlog.
+
 ## Phát hành Windows 0.5.12 — 2026-12-14
 
 - Bump pyproject/PE/README sang 0.5.12, build bằng `build.ps1` với requirements lock hiện tại và policy bắt buộc Key.

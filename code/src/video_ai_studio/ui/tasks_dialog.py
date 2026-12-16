@@ -17,7 +17,12 @@ from PySide6.QtWidgets import (
 )
 
 from video_ai_studio.branding import APP_NAME
+from video_ai_studio.domain.flow import Material
+from video_ai_studio.domain.workflow import WorkflowError
+from video_ai_studio.services.publishing import post_video
+from video_ai_studio.storage.jobs import load_job
 from video_ai_studio.ui.background import BrandedDialog
+from video_ai_studio.ui.flow_menu import FlowButton
 from video_ai_studio.ui.job_manager import JobEntry, JobManager, created_datetime
 from video_ai_studio.ui.progress_text import step_details
 
@@ -53,7 +58,15 @@ def ask_close_choice(parent, text: Callable[..., str], count: int, tray: bool) -
 class TasksDialog(BrandedDialog):
     view_requested = Signal(str)
 
-    def __init__(self, manager: JobManager, text: Callable[..., str], parent=None):
+    def __init__(
+        self,
+        manager: JobManager,
+        text: Callable[..., str],
+        parent=None,
+        *,
+        flow=None,
+        run_flow=None,
+    ):
         super().__init__(parent)
         self.manager, self.text = manager, text
         self.setWindowTitle(APP_NAME + " • " + text("queue.title"))
@@ -106,6 +119,12 @@ class TasksDialog(BrandedDialog):
         close = QPushButton(text("queue.close"))
         bottom.addWidget(self.resume_all_button)
         bottom.addWidget(self.clear_button)
+        # Finished videos can go on together, for example the whole batch to the posting queue.
+        self.next_button = None
+        if flow is not None:
+            self.next_button = FlowButton(text, flow, self._next_groups, run_flow)
+            self.next_button.setText(text("flow.continue"))
+            bottom.addWidget(self.next_button)
         bottom.addStretch()
         bottom.addWidget(close)
         layout.addLayout(bottom)
@@ -142,6 +161,8 @@ class TasksDialog(BrandedDialog):
             (self.clear_button, "queue.clear_finished"),
             (close, "queue.close"),
         ]
+        if self.next_button is not None:
+            self._labels.append((self.next_button, "flow.continue"))
         self.refresh()
 
     def retranslate(self) -> None:
@@ -220,6 +241,10 @@ class TasksDialog(BrandedDialog):
         self.resume_all_button.setEnabled(
             any(entry.status == "paused" for entry in self.manager.entries.values())
         )
+        if self.next_button is not None:
+            self.next_button.setEnabled(
+                any(entry.status == "completed" for entry in self.manager.entries.values())
+            )
         self.clear_button.setEnabled(
             any(
                 entry.status in {"completed", "cancelled"}
@@ -240,6 +265,26 @@ class TasksDialog(BrandedDialog):
         self._refresh_buttons()
 
     # ----- actions -------------------------------------------------------------------
+    def _next_groups(self):
+        def material(entry):
+            try:
+                video = post_video(entry.result or load_job(entry.directory))
+            except (WorkflowError, OSError):
+                return None
+            return Material("video", str(video), entry.title) if video else None
+
+        # Same order as they were added, so posts go out in that order too.
+        ready = [
+            (entry.job_id, value)
+            for entry in self.manager.ordered()
+            if entry.status == "completed" and (value := material(entry))
+        ]
+        groups = [(self.text("flow.all", count=len(ready)), [m for _, m in ready], ())]
+        chosen = next((m for job_id, m in ready if job_id == self.selected()), None)
+        if chosen is not None and len(ready) > 1:
+            groups.insert(0, (self.text("flow.only", title=chosen.title), [chosen], ()))
+        return groups
+
     def selected(self) -> str | None:
         item = self.list.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item and item.isSelected() else None

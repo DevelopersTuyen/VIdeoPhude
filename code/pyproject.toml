@@ -23,7 +23,7 @@ video-ai-studio = "video_ai_studio.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-video_ai_studio = ["assets/*.png", "assets/*.ico", "assets/*.json", "assets/vieneu-worker.py", "providers/*.js"]
+video_ai_studio = ["assets/*.png", "assets/*.gif", "assets/*.svg", "assets/*.ico", "assets/*.json", "assets/*.html", "assets/*.txt", "assets/vieneu-worker.py", "assets/blender-scene-worker.py", "providers/*.js"]
 
 [tool.ruff]
 target-version = "py312"

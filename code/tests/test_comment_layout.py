@@ -41,6 +41,7 @@ def test_old_project_and_checkpoint_signature_stay_unchanged(project):
         old.pop(field)
     for scene in old["scenes"]:
         scene.pop("rect")
+        scene.pop("duration", None)
     assert digest(render_project_data(project)) == digest(old)
     assert image_project({"version": 1, "project": old}) == project
     assert digest(render_project_data(comment_layout(project))) != digest(old)

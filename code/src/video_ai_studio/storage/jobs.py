@@ -23,7 +23,8 @@ from video_ai_studio.domain.workflow import (
 
 
 def write_json(path: Path, data: object) -> None:
-    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    # Do not repeat a long hash filename: Windows can exceed MAX_PATH before opening it.
+    temporary = path.with_name(f".write-{uuid4().hex}.tmp")
     try:
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         for attempt in range(6):
@@ -46,13 +47,18 @@ def write_json(path: Path, data: object) -> None:
 
 
 def write_manifest(
-    result: JobResult, status: str, error: str = "", error_details: dict | None = None
+    result: JobResult,
+    status: str,
+    error: str = "",
+    error_details: dict | None = None,
+    *,
+    manifest_name: str = "job.json",
 ) -> None:
     result.status = status
     if not result.task_name:
         result.task_name = job_name(result.info, result.created_at)
     write_json(
-        result.output_dir / "job.json",
+        result.output_dir / manifest_name,
         {
             "schema_version": 1,
             "job_id": result.output_dir.name,
@@ -101,10 +107,10 @@ def read_options(data: dict) -> Options:
     return options
 
 
-def load_job(directory: Path) -> JobResult:
+def load_job(directory: Path, *, manifest_name: str = "job.json") -> JobResult:
     directory = directory.resolve()
     try:
-        data = json.loads((directory / "job.json").read_text(encoding="utf-8"))
+        data = json.loads((directory / manifest_name).read_text(encoding="utf-8"))
         if data["schema_version"] != 1:
             raise ValueError("Unsupported job format")
 

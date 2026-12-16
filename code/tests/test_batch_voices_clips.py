@@ -113,9 +113,16 @@ def test_batch_checks_each_source_without_download_and_enqueues_one_snapshot(app
         )
         assert not manager.any_threads()
         dialog.quality.setCurrentIndex(dialog.quality.findData("1080"))
-        assert not dialog.submit.isEnabled()  # A changed snapshot cannot use old checks.
-        dialog._submit()
-        assert len(received) == 1
+        # Options do not change what a link is: no second check, and they apply to the run.
+        checks = len(downloader.threads)
+        dialog.submit.click()
+        assert len(received) == 2 and received[1][1].quality == "1080"
+        assert len(downloader.threads) == checks
+        # A changed list does need one; the same button checks it and then runs.
+        dialog.sources.setPlainText("https://example.com/new")
+        dialog.submit.click()
+        wait_for(app, lambda: dialog._thread is None)
+        assert len(received) == 3 and received[2][0][0].url == "https://example.com/new"
     finally:
         dialog.reject()
         wait_for(app, lambda: dialog._thread is None)

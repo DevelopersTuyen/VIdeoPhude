@@ -149,6 +149,8 @@ def test_ui_selection_signin_worker_offline_and_in_place_language(tmp_path):
     try:
         assert not calls and dialog.login_box.isHidden()
         dialog.platforms["douyin"].setChecked(True)
+        assert dialog.login_box.isHidden() and not calls
+        dialog.filters_button.setChecked(True)
         assert not dialog.login_box.isHidden()
         row, label, check, login = dialog.login_rows["douyin"]
         assert not row.isHidden() and "Chưa kiểm tra" in label.text()

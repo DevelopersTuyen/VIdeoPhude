@@ -86,6 +86,36 @@ def post_video(result: JobResult | None) -> Path | None:
     return None
 
 
+@dataclass(frozen=True)
+class PostItem:
+    """One video of a multi-video posting run, with its own text."""
+
+    video: Path
+    title: str = ""
+    description: str = ""
+
+
+def post_item(video: Path, title: str = "") -> PostItem:
+    """Reuse the post text prepared with the job that made this video, if there is one."""
+    video = Path(video)
+    for folder in list(video.parents)[:4]:
+        if not (folder / "job.json").is_file():
+            continue
+        for platform in ("facebook_page", "tiktok", "youtube"):
+            draft = load_draft(folder, platform)
+            if draft is not None and draft.text():
+                return PostItem(video, post_title(title or draft.caption), draft.text())
+        break
+    caption, tags = split_hashtags(title or video.stem)
+    return PostItem(video, post_title(caption), PostDraft("", caption, tags).text())
+
+
+def post_title(text: str) -> str:
+    """First line within the platforms' 100 characters; angle brackets are not accepted."""
+    line = next((x.strip() for x in text.splitlines() if x.strip()), "")
+    return re.sub(r"[<>]", "", line)[:100].strip()
+
+
 def draft_path(output_dir: Path, platform: str) -> Path:
     return Path(output_dir) / PUBLISH_FOLDER / f"{platform}.txt"
 

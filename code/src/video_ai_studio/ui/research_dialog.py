@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSpinBox,
     QSplitter,
+    QTabBar,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -37,6 +39,7 @@ from video_ai_studio.domain.content import (
     ResearchResults,
     VideoReference,
 )
+from video_ai_studio.domain.creation import source_reference
 from video_ai_studio.domain.workflow import Progress, WorkflowError
 from video_ai_studio.providers.contracts import PlatformSessionProvider, ResearchProvider
 from video_ai_studio.providers.platform_search import PlatformBrowserSearch
@@ -79,6 +82,7 @@ def csv_text(items):
 class ResearchDialog(ContentTaskDialog):
     selected_video = Signal(str)
     selected_hashtags = Signal(object)
+    selected_idea = Signal(object)
 
     def __init__(
         self,
@@ -116,9 +120,14 @@ class ResearchDialog(ContentTaskDialog):
         self.items = []
         self._bindings = []
         self._history = []
+        self._search_results = None
+        self._selected_identity = None
+        self._preferences = self.store.search_preferences()
+        self._allowed_platforms = set(self._preferences.get("allowed_platforms", ()))
+        self._loading_preferences = True
         self._translated_for = None
-        self._message = ("content.research_hint", {})
-        self.setMinimumWidth(720)
+        self._message = ("discovery.start_hint", {})
+        self.setMinimumWidth(640)
         self.resize(1040, 780)
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
@@ -132,6 +141,34 @@ class ResearchDialog(ContentTaskDialog):
         self.query_input = QLineEdit(query[:300])
         self.query_input.setMaxLength(300)
         self.query_input.returnPressed.connect(self._search)
+        self._bindings.append((self.query_input.setPlaceholderText, "discovery.placeholder"))
+        search_row = QHBoxLayout()
+        search_row.addWidget(self.query_input, 1)
+        self.search_button = self._button("content.search", self._search)
+        search_row.addWidget(self.search_button)
+        self.stop_button = self._button("workflow.cancel", self.stop_task)
+        search_row.addWidget(self.stop_button)
+        layout.addLayout(search_row)
+        summary_row = QHBoxLayout()
+        self.platform_summary = QLabel()
+        self.platform_summary.setWordWrap(True)
+        summary_row.addWidget(self.platform_summary, 1)
+        self.filters_button = QPushButton()
+        self.filters_button.setAutoDefault(False)
+        self.filters_button.setCheckable(True)
+        self._bindings.append((self.filters_button.setText, "discovery.filters"))
+        summary_row.addWidget(self.filters_button)
+        layout.addLayout(summary_row)
+        self.consent = QCheckBox(text("content.search_consent"))
+        self._bindings.append((self.consent.setText, "content.search_consent"))
+        layout.addWidget(self.consent)
+        self.filters_panel = QWidget()
+        filter_layout = QVBoxLayout(self.filters_panel)
+        filter_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.filters_panel)
+        self.filters_panel.hide()
+        self.filters_button.toggled.connect(self.filters_panel.setVisible)
+        self.filters_button.toggled.connect(self.refresh)
         self.platforms = {}
         platform_row = QHBoxLayout()
         for code in RESEARCH_PLATFORMS:
@@ -139,7 +176,7 @@ class ResearchDialog(ContentTaskDialog):
             box.setChecked(code in {"tiktok", "youtube"})
             self.platforms[code] = box
             platform_row.addWidget(box)
-            box.toggled.connect(self.refresh)
+            box.toggled.connect(self._platform_changed)
         self.country = QComboBox()
         for name, code in (
             ("Việt Nam", "VN"),
@@ -165,13 +202,10 @@ class ResearchDialog(ContentTaskDialog):
         self.limit = QSpinBox()
         self.limit.setRange(1, 20)
         self.limit.setValue(10)
-        for key, widget in (
-            ("content.query", self.query_input),
-            ("content.platforms", platform_row),
-        ):
+        for key, widget in (("content.platforms", platform_row),):
             form.addRow(text(key), widget)
             self._bindings.append((form.labelForField(widget).setText, key))
-        layout.addLayout(form)
+        filter_layout.addLayout(form)
         self.login_box = QGroupBox(text("content.login_title"))
         self._bindings.append((self.login_box.setTitle, "content.login_title"))
         login_layout = QVBoxLayout(self.login_box)
@@ -196,19 +230,21 @@ class ResearchDialog(ContentTaskDialog):
             self.login_rows[code] = container, label, check, login
             login_layout.addWidget(container)
         layout.addWidget(self.login_box)
-        filters = QHBoxLayout()
-        for key, widget in (
-            ("content.country", self.country),
-            ("content.search_language", self.search_language),
-            ("content.result_language", self.language),
-            ("content.period", self.period),
-            ("content.limit", self.limit),
+        filters = QGridLayout()
+        for index, (key, widget) in enumerate(
+            (
+                ("content.country", self.country),
+                ("content.search_language", self.search_language),
+                ("content.result_language", self.language),
+                ("content.period", self.period),
+                ("content.limit", self.limit),
+            )
         ):
             column = QVBoxLayout()
             column.addWidget(self._label(key))
             column.addWidget(widget)
-            filters.addLayout(column)
-        layout.addLayout(filters)
+            filters.addLayout(column, index // 3, index % 3)
+        filter_layout.addLayout(filters)
         self.translation_box = QGroupBox(text("content.translated_keywords"))
         self._bindings.append((self.translation_box.setTitle, "content.translated_keywords"))
         self.translation_form = QFormLayout(self.translation_box)
@@ -222,15 +258,14 @@ class ResearchDialog(ContentTaskDialog):
                 (self.translation_form.labelForField(entry).setText, "target." + code)
             )
             entry.textEdited.connect(self._translation_edited)
-        layout.addWidget(self.translation_box)
+        filter_layout.addWidget(self.translation_box)
         self.translation_box.hide()
         self.query_input.textChanged.connect(self._invalidate_translations)
         self.search_language.currentIndexChanged.connect(self._invalidate_translations)
-        consent_row = QHBoxLayout()
-        self.consent = QCheckBox(text("content.search_consent"))
-        self._bindings.append((self.consent.setText, "content.search_consent"))
-        consent_row.addWidget(self.consent)
-        layout.addLayout(consent_row)
+        self.remember_consent = QCheckBox(text("discovery.remember_consent"))
+        self._bindings.append((self.remember_consent.setText, "discovery.remember_consent"))
+        self._bindings.append((self.remember_consent.setToolTip, "discovery.remember_hint"))
+        filter_layout.addWidget(self.remember_consent)
         settings_box = QGroupBox(text("content.search_settings"))
         settings_box.setCheckable(True)
         settings_box.setChecked(False)
@@ -254,37 +289,37 @@ class ResearchDialog(ContentTaskDialog):
         settings_layout.addWidget(settings_body)
         settings_body.hide()
         settings_box.toggled.connect(settings_body.setVisible)
-        layout.addWidget(settings_box)
+        filter_layout.addWidget(settings_box)
         # Credentials are read on explicit Search/Save, not while constructing widgets.
-        actions = QGridLayout()
-        self.search_button = self._button("content.search", self._search)
         self.expand_button = self._button("content.expand", self._expand)
         self.explain_button = self._button("content.explain", self._explain)
         self.native_button = self._button("content.native_search", self._native_search)
         self._bindings.append((self.native_button.setToolTip, "content.native_search_hint"))
         self.trends_button = self._button("content.verify_trends", self._trends)
-        self.stop_button = self._button("workflow.cancel", self.stop_task)
-        for index, button in enumerate(
-            (
-                self.search_button,
-                self.expand_button,
-                self.explain_button,
-                self.native_button,
-                self.trends_button,
-                self.stop_button,
-            )
-        ):
-            actions.addWidget(button, index // 3, index % 3)
-        layout.addLayout(actions)
+        advanced = QHBoxLayout()
+        for button in (self.expand_button, self.native_button):
+            advanced.addWidget(button)
+        filter_layout.addLayout(advanced)
+        self.view_tabs = QTabBar()
+        for key in ("discovery.results", "discovery.saved", "discovery.history"):
+            self.view_tabs.addTab(text(key))
+        layout.addWidget(self.view_tabs)
+        self.history_panel = QWidget()
+        history_layout = QVBoxLayout(self.history_panel)
+        history_layout.setContentsMargins(0, 0, 0, 0)
         history_row = QHBoxLayout()
         self.history = QComboBox()
         self.history.setMinimumWidth(180)
         history_row.addWidget(self.history, 1)
         self.history_button = self._button("content.history", self._show_history)
         self.library_button = self._button("content.library", self._show_library)
-        history_row.addWidget(self.history_button)
-        history_row.addWidget(self.library_button)
-        layout.addLayout(history_row)
+        self.history_button.setParent(self)
+        self.library_button.setParent(self)
+        self.history_button.hide()
+        self.library_button.hide()
+        history_layout.addLayout(history_row)
+        layout.addWidget(self.history_panel)
+        self.history_panel.hide()
         self.query_summary = QLabel()
         self.query_summary.setWordWrap(True)
         self.query_summary.setTextFormat(Qt.TextFormat.PlainText)
@@ -306,35 +341,55 @@ class ResearchDialog(ContentTaskDialog):
         split.addWidget(self.table)
         split.addWidget(self.detail)
         split.setSizes([240, 150])
-        split.setMinimumHeight(300)
-        layout.addWidget(split)
+        split.setMinimumHeight(240)
+        layout.addWidget(split, 1)
         self.evidence = self._label("content.evidence_hint")
-        layout.addWidget(self.evidence)
+        filter_layout.addWidget(self.evidence)
         self.notes = QLineEdit()
         self.notes.setMaxLength(5000)
         self.state = QComboBox()
         for code in ("todo", "doing", "done"):
             self.state.addItem(text("content.state." + code), code)
-        idea_form = QFormLayout()
+        self.idea_details = QGroupBox(text("discovery.idea_details"))
+        self._bindings.append((self.idea_details.setTitle, "discovery.idea_details"))
+        idea_form = QFormLayout(self.idea_details)
         for key, widget in (("content.notes", self.notes), ("content.state", self.state)):
             idea_form.addRow(text(key), widget)
             self._bindings.append((idea_form.labelForField(widget).setText, key))
-        layout.addLayout(idea_form)
-        row = QGridLayout()
+        layout.addWidget(self.idea_details)
         self.open_button = self._button("content.open_video", self._open)
         self.copy_button = self._button("content.copy_link", self._copy)
-        self.task_button = self._button("content.create_task", self._new_task)
+        self.task_button = self._button("discovery.process", self._new_task)
         self.idea_button = self._button("content.save_idea", self._save_idea)
         self.remove_button = self._button("content.remove_idea", self._remove_idea)
         self.export_button = self._button("content.export", self._export)
         self.tags_button = self._button("content.use_tags", self._use_tags)
+        self.creation_button = self._button("creation.from_idea", self._create_content)
         primary = QHBoxLayout()
-        for button in (self.open_button, self.copy_button, self.task_button, self.tags_button):
+        for button in (self.open_button, self.task_button, self.idea_button):
             primary.addWidget(button)
+        self.more_button = QPushButton()
+        self.more_button.setAutoDefault(False)
+        self._bindings.append((self.more_button.setText, "discovery.more"))
+        menu = QMenu(self.more_button)
+        self.more_button.setMenu(menu)
+        self._menu_actions = []
+        for button in (
+            self.creation_button,
+            self.explain_button,
+            self.copy_button,
+            self.tags_button,
+            self.export_button,
+            self.trends_button,
+            self.remove_button,
+        ):
+            button.setParent(self)
+            button.hide()
+            action = menu.addAction(button.text())
+            action.triggered.connect(button.click)
+            self._menu_actions.append((button, action))
+        primary.addWidget(self.more_button)
         outer.addLayout(primary)
-        for index, button in enumerate((self.idea_button, self.remove_button, self.export_button)):
-            row.addWidget(button, index // 3, index % 3)
-        layout.addLayout(row)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -342,15 +397,112 @@ class ResearchDialog(ContentTaskDialog):
         self.progress = QProgressBar()
         outer.addWidget(self.progress)
         outer.addWidget(self._button("publish.close", self.reject))
-        self.consent.toggled.connect(self.refresh)
+        self._restore_preferences()
+        self._loading_preferences = False
+        self.consent.toggled.connect(self._consent_changed)
+        self.remember_consent.toggled.connect(self._remember_consent)
+        for widget in (self.country, self.language, self.search_language, self.period):
+            widget.currentIndexChanged.connect(self._save_preferences)
+        self.limit.valueChanged.connect(self._save_preferences)
+        self.view_tabs.currentChanged.connect(self._view_changed)
+        self.history.currentIndexChanged.connect(self._show_history)
         monitor = connectivity_monitor()
         if monitor:
             monitor.changed.connect(self.refresh)
         self._reload_history()
         self.retranslate()
 
+    def _restore_preferences(self):
+        prefs = self._preferences
+        for code, box in self.platforms.items():
+            box.setChecked(code in prefs.get("platforms", ("tiktok", "youtube")))
+        for widget, key in (
+            (self.country, "country"),
+            (self.language, "language"),
+            (self.search_language, "search_language"),
+            (self.period, "days"),
+        ):
+            if key in prefs:
+                widget.setCurrentIndex(widget.findData(prefs[key]))
+        self.limit.setValue(prefs.get("limit", 10))
+        selected = {code for code, box in self.platforms.items() if box.isChecked()}
+        permitted = bool(selected) and selected <= self._allowed_platforms
+        self.consent.setChecked(permitted)
+        self.remember_consent.setChecked(permitted)
+
+    def _save_preferences(self, *_):
+        if self._loading_preferences:
+            return
+        data = {
+            "platforms": [code for code, box in self.platforms.items() if box.isChecked()],
+            "country": self.country.currentData(),
+            "language": self.language.currentData(),
+            "search_language": self.search_language.currentData(),
+            "days": self.period.currentData(),
+            "limit": self.limit.value(),
+            "allowed_platforms": sorted(self._allowed_platforms),
+        }
+        try:
+            self.store.save_search_preferences(data)
+        except OSError:
+            self._message = ("discovery.preferences_failed", {})
+        self.refresh()
+
+    def _platform_changed(self, *_):
+        if self._loading_preferences:
+            return
+        # Adding another platform needs a new explicit permission, even in this window.
+        selected = {code for code, box in self.platforms.items() if box.isChecked()}
+        if not selected <= getattr(self, "_consent_platforms", self._allowed_platforms):
+            self.consent.setChecked(False)
+        self._save_preferences()
+
+    def _consent_changed(self, checked):
+        self._consent_platforms = (
+            {code for code, box in self.platforms.items() if box.isChecked()} if checked else set()
+        )
+        if not checked:
+            self._allowed_platforms.clear()
+            self.remember_consent.setChecked(False)
+        self._save_preferences()
+
+    def _remember_consent(self, checked):
+        self._allowed_platforms = (
+            {code for code, box in self.platforms.items() if box.isChecked()}
+            if checked and self.consent.isChecked()
+            else set()
+        )
+        self._save_preferences()
+
+    def _activate_tab(self, index):
+        self.view_tabs.blockSignals(True)
+        self.view_tabs.setCurrentIndex(index)
+        self.view_tabs.blockSignals(False)
+        self.history_panel.setVisible(index == 2)
+
+    def _view_changed(self, index):
+        if self.busy:
+            return
+        if index == 1:
+            self._show_library()
+        elif index == 2:
+            self.history_panel.show()
+            self._show_history()
+        else:
+            self.history_panel.hide()
+            self.results = self._search_results
+            self.items = list(self.results.items) if self.results else []
+            self._task_error = self._progress_event = None
+            self._message = (
+                ("content.search_done", {"count": len(self.items)})
+                if self.results
+                else ("discovery.start_hint", {})
+            )
+            self._show_items()
+
     def _button(self, key, action):
         button = QPushButton(self.text(key))
+        button.setAutoDefault(False)
         self._bindings.append((button.setText, key))
         button.clicked.connect(action)
         return button
@@ -448,6 +600,7 @@ class ResearchDialog(ContentTaskDialog):
             partial = ResearchResults.from_dict(event.params["research_results"])
             partial.cached = False
             self.results, self.items = partial, list(partial.items)
+            self._search_results = partial
             self._show_items()
         super()._task_progress(kind, token, event)
 
@@ -466,6 +619,7 @@ class ResearchDialog(ContentTaskDialog):
             return
         # Snapshot widget input before leaving the Qt thread.
         entered_key = self.key_input.text().strip()
+        self._activate_tab(0)
 
         def task(report, cancel):
             prepared = self._prepare_query(query, report, cancel)
@@ -478,6 +632,8 @@ class ResearchDialog(ContentTaskDialog):
         self.run_task(task, self._searched)
 
     def _searched(self, results):
+        self._activate_tab(0)
+        self._search_results = results
         self.results = results
         self.items = list(results.items)
         if (
@@ -542,45 +698,40 @@ class ResearchDialog(ContentTaskDialog):
 
     def _reload_history(self):
         self._history = self.store.history()
+        self.history.blockSignals(True)
         self.history.clear()
         for result in self._history:
             self.history.addItem(result.query.text + " · " + result.retrieved_at[:16])
+        self.history.blockSignals(False)
 
-    def _show_history(self):
+    def _show_history(self, *_):
+        self._activate_tab(2)
         index = self.history.currentIndex()
         if not self.busy and 0 <= index < len(self._history):
             self.results = self._history[index]
             self.items = list(self.results.items)
-            query = self.results.query
-            self.query_input.setText(query.text)
-            for code, box in self.platforms.items():
-                box.setChecked(code in query.platforms)
-            for widget, value in (
-                (self.country, query.country),
-                (self.language, query.language),
-                (self.period, query.days),
-            ):
-                widget.setCurrentIndex(widget.findData(value))
-            self.limit.setValue(query.limit)
-            mode = (
-                "all"
-                if len(query.search_languages) > 1
-                else (query.search_languages[0] if query.search_languages else "original")
-            )
-            self.search_language.setCurrentIndex(self.search_language.findData(mode))
-            self._set_translations(query.translations)
             self._message = ("content.cached", {"time": self.results.retrieved_at})
             self._task_error = self._progress_event = None
             self._show_items()
             self.refresh()
+        elif not self.busy:
+            self.results, self.items = None, []
+            self._task_error = self._progress_event = None
+            self._message = ("discovery.empty_history", {})
+            self._show_items()
 
     def _show_library(self):
         if self.busy:
             return
+        self._activate_tab(1)
         self.results = None
         self._task_error = self._progress_event = None
         self.items = []
-        for row in self.store.library().values():
+        for row in sorted(
+            self.store.library().values(),
+            key=lambda row: str(row.get("saved_at", "")),
+            reverse=True,
+        ):
             fields = {k: v for k, v in row.items() if k in VideoReference.__dataclass_fields__}
             fields["hashtags"] = tuple(fields.get("hashtags", ()))
             self.items.append(VideoReference(**fields))
@@ -590,6 +741,8 @@ class ResearchDialog(ContentTaskDialog):
 
     def _show_items(self):
         self._show_query_summary()
+        self.table.blockSignals(True)
+        self.table.clearContents()
         self.table.setRowCount(len(self.items))
         for row, item in enumerate(self.items):
             translated = (
@@ -612,9 +765,12 @@ class ResearchDialog(ContentTaskDialog):
                     cell.setToolTip(self.text("content.match_hint"))
                 self.table.setItem(row, col, cell)
         self.table.resizeRowsToContents()
+        self.table.blockSignals(False)
         if self.items:
             self.table.selectRow(0)
+            self._selection()
         else:
+            self._selected_identity = None
             self.detail.clear()
         self.refresh()
 
@@ -634,14 +790,24 @@ class ResearchDialog(ContentTaskDialog):
                 )
             )
         else:
-            self.query_summary.setText(self.text("content.library_count", count=len(self.items)))
+            self.query_summary.setText(
+                self.text("content.library_count", count=len(self.items))
+                if self.view_tabs.currentIndex() == 1
+                else self.text(
+                    "discovery.empty_history"
+                    if self.view_tabs.currentIndex() == 2
+                    else "discovery.start_hint"
+                )
+            )
 
     def _selection(self):
         item = self.selected()
         if item:
             saved = self.store.library().get(item.identity, {})
-            self.notes.setText(saved.get("notes", ""))
-            self.state.setCurrentIndex(max(0, self.state.findData(saved.get("state", "todo"))))
+            if item.identity != self._selected_identity:
+                self.notes.setText(saved.get("notes", ""))
+                self.state.setCurrentIndex(max(0, self.state.findData(saved.get("state", "todo"))))
+                self._selected_identity = item.identity
             reason = self.results.explanations.get(item.identity, "") if self.results else ""
             self.detail.setPlainText(
                 item.title
@@ -690,6 +856,10 @@ class ResearchDialog(ContentTaskDialog):
         if self.selected() and network_policy().internet_allowed and not self.busy:
             self.selected_video.emit(self.selected().url)
 
+    def _create_content(self):
+        if self.selected() and not self.busy:
+            self.selected_idea.emit(source_reference(self.selected()))
+
     def _save_idea(self):
         if self.selected():
             self.store.save_idea(self.selected(), self.notes.text(), self.state.currentData())
@@ -730,6 +900,8 @@ class ResearchDialog(ContentTaskDialog):
             self.refresh()
             return
 
+        self._activate_tab(0)
+
         def task(report, cancel):
             prepared = self._prepare_query(query, report, cancel)
             results = self.browser_search_factory().search(prepared, report, cancel)
@@ -761,13 +933,28 @@ class ResearchDialog(ContentTaskDialog):
         any_login = False
         for code, (row, label, check, login) in self.login_rows.items():
             selected_platform = self.platforms[code].isChecked()
-            any_login = any_login or selected_platform
-            row.setVisible(selected_platform)
+            issue = self.results.issues.get(code, "") if self.results else ""
+            needs_login = issue == "content.platform_login" or self.login_states[code] == "required"
+            visible = selected_platform and (self.filters_button.isChecked() or needs_login)
+            any_login = any_login or visible
+            row.setVisible(visible)
             state = self.login_states[code]
+            if issue == "content.platform_login" and state == "unchecked":
+                state = "required"
             label.setText(PLATFORM_NAMES[code] + ": " + self.text("content.login_state." + state))
             check.setEnabled(free and internet)
+            check.setVisible(self.filters_button.isChecked())
             login.setEnabled(free and internet)
         self.login_box.setVisible(any_login)
+        self.platform_summary.setText(
+            self.text(
+                "discovery.platform_summary",
+                platforms=", ".join(
+                    PLATFORM_NAMES[code] for code, box in self.platforms.items() if box.isChecked()
+                )
+                or "—",
+            )
+        )
         self.search_button.setEnabled(free and internet and self.consent.isChecked())
         self.native_button.setEnabled(free and internet and self.consent.isChecked())
         self.trends_button.setEnabled(free and internet)
@@ -775,6 +962,11 @@ class ResearchDialog(ContentTaskDialog):
         self.expand_button.setEnabled(free and bool(self._selected_languages()))
         self.explain_button.setEnabled(free and bool(self.results and self.results.items))
         self.stop_button.setEnabled(self.busy)
+        self.stop_button.setVisible(self.busy)
+        self.view_tabs.setEnabled(free)
+        self.filters_button.setEnabled(free)
+        self.history.setEnabled(free)
+        self.remember_consent.setEnabled(free and self.consent.isChecked())
         self.save_key_button.setEnabled(free)
         for widget in (
             self.query_input,
@@ -792,11 +984,18 @@ class ResearchDialog(ContentTaskDialog):
         ):
             widget.setEnabled(free)
         selected = self.selected() is not None
+        self.creation_button.setEnabled(free and selected)
         for button in (self.copy_button, self.idea_button, self.remove_button):
             button.setEnabled(free and selected)
         self.open_button.setEnabled(free and selected and internet)
         self.task_button.setEnabled(free and selected and internet)
         self.export_button.setEnabled(free and bool(self.items))
+        self.idea_details.setVisible(bool(self.view_tabs.currentIndex() == 1 and self.selected()))
+        self.notes.setEnabled(free and selected)
+        self.state.setEnabled(free and selected)
+        for button, action in self._menu_actions:
+            action.setText(button.text())
+            action.setEnabled(button.isEnabled())
         event = self._progress_event
         self.progress.setVisible(self.busy or bool(event and event.percent is not None))
         if event:
@@ -846,6 +1045,8 @@ class ResearchDialog(ContentTaskDialog):
         self.setWindowTitle(self.text("content.explore"))
         for setter, key in self._bindings:
             setter(self.text(key))
+        for index, key in enumerate(("discovery.results", "discovery.saved", "discovery.history")):
+            self.view_tabs.setTabText(index, self.text(key))
         self.table.setHorizontalHeaderLabels(
             [
                 self.text("content." + key)

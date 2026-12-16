@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateTimeEdit,
+    QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -31,10 +32,11 @@ from PySide6.QtWidgets import (
 
 from video_ai_studio.branding import APP_NAME
 from video_ai_studio.domain.social_flow import displayed_flow, error_flow
-from video_ai_studio.domain.workflow import WorkflowError
+from video_ai_studio.domain.workflow import Cancelled, WorkflowError
 from video_ai_studio.providers.facebook_session import preparation_error
 from video_ai_studio.services.connectivity import network_policy
 from video_ai_studio.services.progress import format_duration
+from video_ai_studio.services.publishing import PostItem
 from video_ai_studio.storage.openclaw import (
     OpenClawSettings,
     load_openclaw_settings,
@@ -47,10 +49,17 @@ from video_ai_studio.ui.theme import literal_ampersands
 
 
 class SocialDialog(ContentTaskDialog):
-    def __init__(self, controller, text, parent=None, *, video=None, draft=None, open_url=None):
+    def __init__(
+        self, controller, text, parent=None, *, video=None, draft=None, open_url=None, items=()
+    ):
         super().__init__(parent, authorize=controller.engine.authorize)
         self.controller, self.text = controller, text
         self.root = controller.store.root
+        # Several videos: one post each, with its own text, spread over time.
+        self._items = list(items)
+        self._current_item = 0
+        if self._items:
+            video = self._items[0].video
         self._video = Path(video) if video else None
         self._open_url = open_url or QDesktopServices.openUrl
         self._bindings = []
@@ -93,6 +102,16 @@ class SocialDialog(ContentTaskDialog):
         row.addWidget(self.video_label, 1)
         row.addWidget(self.choose)
         form.addRow(self.label("publish.video"), row)
+        self.item_list = QListWidget()
+        self.item_list.setMinimumHeight(90)
+        self.item_list.setMaximumHeight(150)
+        self.item_list.currentRowChanged.connect(self._select_item)
+        self.remove_item = self.button("social.remove_item", self._remove_item)
+        self.remove_item.setProperty("variant", "secondary")
+        self.items_hint = self.label("social.items_hint")
+        form.addRow(self.items_hint)
+        form.addRow(self.item_list)
+        form.addRow(self.remove_item)
         self.targets = QListWidget()
         self.targets.setMinimumHeight(85)
         self.targets.setMaximumHeight(110)
@@ -135,6 +154,13 @@ class SocialDialog(ContentTaskDialog):
             form.addRow(self.label(key), widget)
         form.addRow(self.synthetic)
         form.addRow(self.schedule, self.when)
+        self.spacing = QDoubleSpinBox()
+        self.spacing.setRange(0, 720)
+        self.spacing.setSingleStep(0.5)
+        self.spacing.setDecimals(2)
+        self.spacing.setValue(3)
+        self.spacing_label = self.label("social.spacing")
+        form.addRow(self.spacing_label, self.spacing)
         form.addRow(self.label("social.schedule_hint"))
         self.consent = QCheckBox()
         self._bindings.append((self.consent.setText, "social.consent"))
@@ -270,6 +296,9 @@ class SocialDialog(ContentTaskDialog):
         footer.addStretch()
         footer.addWidget(self.button("publish.close", self.reject))
         outer.addLayout(footer)
+        self.title_input.textChanged.connect(self._item_edited)
+        self.description.textChanged.connect(self._item_edited)
+        self._show_items()
         self.consent.toggled.connect(self.refresh)
         self.targets.itemChanged.connect(self.refresh)
         controller.changed.connect(self._changed)
@@ -300,11 +329,65 @@ class SocialDialog(ContentTaskDialog):
 
         dialog = VideoLibraryDialog(self.root, self.text, self)
         if dialog.exec() and dialog.video is not None:
+            self._items = []
+            self._show_items()
             self._video = dialog.video
             self.video_label.setText(str(dialog.video))
             self.consent.setChecked(False)
             self._task_error = None
         self.refresh()
+
+    def _show_items(self, row=0):
+        many = len(self._items) > 1
+        for widget in (
+            self.items_hint,
+            self.item_list,
+            self.remove_item,
+            self.spacing_label,
+            self.spacing,
+        ):
+            widget.setVisible(many)
+        self.item_list.blockSignals(True)
+        self.item_list.clear()
+        for item in self._items:
+            entry = QListWidgetItem(item.title or item.video.name)
+            entry.setToolTip(str(item.video))
+            self.item_list.addItem(entry)
+        self.item_list.setCurrentRow(min(row, len(self._items) - 1))
+        self.item_list.blockSignals(False)
+        if self._items:
+            self._select_item(self.item_list.currentRow())
+
+    def _select_item(self, row):
+        if not 0 <= row < len(self._items):
+            return
+        self._current_item = row
+        item = self._items[row]
+        self._video = item.video
+        self.video_label.setText(str(item.video))
+        for widget, setter, value in (
+            (self.title_input, self.title_input.setText, item.title),
+            (self.description, self.description.setPlainText, item.description),
+        ):
+            widget.blockSignals(True)
+            setter(value)
+            widget.blockSignals(False)
+
+    def _item_edited(self):
+        row = self._current_item
+        if 0 <= row < len(self._items):
+            item = PostItem(
+                self._items[row].video, self.title_input.text(), self.description.toPlainText()
+            )
+            self._items[row] = item
+            self.item_list.item(row).setText(item.title or item.video.name)
+
+    def _remove_item(self):
+        row = self.item_list.currentRow()
+        if not self.busy and len(self._items) > 1 and 0 <= row < len(self._items):
+            self._items.pop(row)
+            self._show_items(row)
+            self.refresh()
 
     def _open_guide(self, section=0):
         from video_ai_studio.ui.social_guide import SocialGuideDialog
@@ -460,12 +543,66 @@ class SocialDialog(ContentTaskDialog):
             "due": due,
         }
         source, consent = self._video, self.consent.isChecked()
+        if len(self._items) > 1:
+            items, gap = tuple(self._items), round(self.spacing.value() * 3600)
+            self.run_task(
+                lambda report, cancel: self._enqueue_items(
+                    items, gap, accounts, fields, report, cancel, consent
+                ),
+                self._items_enqueued,
+            )
+            return
         self.run_task(
             lambda report, cancel: self.controller.engine.enqueue(
                 source, accounts, fields, report, cancel, consent=consent
             ),
             self._enqueued,
         )
+
+    def _enqueue_items(self, items, gap, accounts, fields, report, cancel, consent):
+        """One refused video must not stop the others; only accepted ones use a time slot."""
+        done, failure = [], None
+        for item in items:
+            values = fields | {
+                "title": item.title.strip(),
+                "description": item.description.strip(),
+                "due": fields["due"] + gap * len(done),
+            }
+            try:
+                self.controller.engine.enqueue(
+                    item.video, accounts, values, report, cancel, consent=consent
+                )
+            except Cancelled:
+                if not done:
+                    raise
+                break
+            except (WorkflowError, OSError) as error:
+                failure = failure or (
+                    error
+                    if isinstance(error, WorkflowError)
+                    else WorkflowError("social.invalid_video")
+                )
+                continue
+            done.append(item)
+        if failure is not None and not done:
+            raise failure
+        return done, failure
+
+    def _items_enqueued(self, value):
+        done, failure = value
+        left = [item for item in self._items if item not in done]
+        self._enqueued(None)
+        self._items = left
+        self._show_items()
+        if not left:
+            # Everything is in the queue; posting the same files again would be refused.
+            self._video = None
+            self.video_label.setText(self.text("publish.no_video"))
+        else:
+            self._notice = "social.items_left"
+            self.tabs.setCurrentIndex(0)
+        if failure is not None:
+            raise failure
 
     def _enqueued(self, _):
         self.consent.setChecked(False)
@@ -692,6 +829,9 @@ class SocialDialog(ContentTaskDialog):
         self.disconnect.setEnabled(free and not self.controller.busy)
         self.stop.setEnabled(self.busy)
         self.choose.setEnabled(free)
+        self.item_list.setEnabled(free)
+        self.remove_item.setEnabled(free and len(self._items) > 1)
+        self.spacing.setEnabled(free)
         self.config_box.setEnabled(free)
         self.targets.setEnabled(free)
         self.select_all.setEnabled(free)

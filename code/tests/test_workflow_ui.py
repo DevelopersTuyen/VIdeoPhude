@@ -89,7 +89,7 @@ def test_options_and_invalid_editor_input(app, window):
 
 
 def test_invalid_link_does_not_start_a_worker(window):
-    window.source_input.setText("not a video URL")
+    window.source_input.setText("not-a-video-URL")
     assert not window.start_button.isEnabled()
     assert not window._tasks
     assert window._error.key == "error.url"
@@ -229,7 +229,7 @@ def test_changing_link_discards_an_old_detection(app, window):
     window._pipeline.downloader = WaitingDownloader()
     window.source_input.setText("https://example.com/old.mp4")
     wait_for(app, started.is_set)
-    window.source_input.setText("invalid replacement")
+    window.source_input.setText("invalid-replacement")
     release.set()
     wait_for(app, lambda: not window._tasks)
     assert window._info is None

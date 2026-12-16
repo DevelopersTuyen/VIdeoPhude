@@ -43,6 +43,16 @@ def frame_filter(options: ClipOptions) -> str:
             f"scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height}:(iw-ow)*{options.position_x}/100:(ih-oh)*{options.position_y}/100,setsar=1"
         )
+    if options.framing == "blur":
+        # Same geometry as "fit"; the empty area shows a blurred copy instead of black bars.
+        return (
+            "split[bg][fg];"
+            f"[bg]scale={width // 8 * 2}:{height // 8 * 2}:force_original_aspect_ratio=increase,"
+            f"crop={width // 8 * 2}:{height // 8 * 2},gblur=sigma=8,scale={width}:{height},"
+            "eq=brightness=-0.08[back];"
+            f"[fg]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2[front];"
+            "[back][front]overlay=(W-w)/2:(H-h)/2,setsar=1"
+        )
     return (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"

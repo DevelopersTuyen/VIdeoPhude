@@ -205,7 +205,7 @@ class ClipOptions:
                 )
             )
             or self.aspect not in {"original", "9:16", "1:1", "16:9"}
-            or self.framing not in {"fit", "crop"}
+            or self.framing not in {"fit", "blur", "crop"}
             or type(self.size) is not int
             or self.size not in {480, 720, 1080}
             or any(

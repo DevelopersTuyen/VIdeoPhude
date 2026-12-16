@@ -58,6 +58,7 @@ class AISettingsPanel(QWidget):
         self._inventory_result = None
         self._thread = self._worker = None
         self._action = ""
+        self._image_dialog = None
         self._buttons = []
         self._actions = {}
         layout = QVBoxLayout(self)
@@ -69,6 +70,9 @@ class AISettingsPanel(QWidget):
         self.openclaw_button = QPushButton(text("ocsetup.open"))
         self.openclaw_button.clicked.connect(self._open_openclaw)
         layout.addWidget(self.openclaw_button)
+        self.image_settings_button = QPushButton(text("art.settings"))
+        self.image_settings_button.clicked.connect(self._open_image_settings)
+        layout.addWidget(self.image_settings_button)
         # Hidden while online; a red/amber dot and short message explain locked downloads.
         self.network_status = NetworkStatus(text, self, hide_when_online=True)
         self.network_status.recheck.connect(self._network_changed)
@@ -361,6 +365,9 @@ class AISettingsPanel(QWidget):
 
     def _network_changed(self, *_):
         internet = network_policy().internet_allowed
+        self.image_settings_button.setEnabled(not self.busy and not self.read_only)
+        if self._image_dialog is not None:
+            self._image_dialog.refresh()
         self.voice_library_button.setEnabled(not self.busy)
         self.network_status.refresh()
         self.openclaw_button.setEnabled(
@@ -435,9 +442,24 @@ class AISettingsPanel(QWidget):
         finally:
             speech.vieneu.close()
 
+    def _open_image_settings(self):
+        if self.busy or self.read_only:
+            return
+        from video_ai_studio.runtime import project_root
+        from video_ai_studio.ui.local_image_settings import LocalImageSettingsDialog
+
+        dialog = LocalImageSettingsDialog(self._openclaw_root or project_root(), self.text, self)
+        self._image_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            self._image_dialog = None
+            dialog.deleteLater()
+            self.idle.emit()
+
     @property
     def busy(self):
-        return self._thread is not None
+        return self._thread is not None or self._image_dialog is not None
 
     def _start(self, action):
         if self.busy:
@@ -609,6 +631,8 @@ class AISettingsPanel(QWidget):
         self.idle.emit()
 
     def cancel(self):
+        if self._image_dialog is not None:
+            self._image_dialog.reject()
         if self._worker:
             self._worker.cancel.set()
             self.stop.setEnabled(False)
@@ -672,6 +696,9 @@ class AISettingsPanel(QWidget):
 
     def retranslate(self):
         self.openclaw_button.setText(self.text("ocsetup.open"))
+        self.image_settings_button.setText(self.text("art.settings"))
+        if self._image_dialog is not None:
+            self._image_dialog.retranslate()
         for widget, key in self._labels:
             widget.setText(self.text(key))
         for widget, key in self._groups:

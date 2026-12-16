@@ -1,5 +1,9 @@
 # Nội dung đăng từ phụ đề và khám phá video
 
+Giao diện nguồn local đã tinh gọn ngày 15/12/2026: một nút Tìm, bộ lọc thu gọn,
+Kết quả / Đã lưu / Lịch sử và menu Thêm. Cách sử dụng mới tại [59-discovery-simple.md](59-discovery-simple.md).
+Các mô tả bố trí nút cũ bên dưới là lịch sử; provider và quy tắc dữ liệu vẫn được giữ.
+
 Bản sửa tìm kiếm đã đóng gói trong **0.5.7**; xem `43-discovery-quality.md`.
 
 Đã đóng gói product **0.5.6**, build `rebuild-0.5.6-20261204-180046` ngày 2026-12-04; EXE và ZIP giải nén đã kiểm tra.
